@@ -60,6 +60,8 @@ func (s *AteWorkerService) watchSandbox(ctx context.Context, hosted *hostedActor
 		message := "gVisor sandbox exited"
 		if hosted.memory.Killed() {
 			message = "killed for exceeding its memory limit"
+		} else if hosted.diskKilled.Load() {
+			message = "killed to free the node disk, to which it had written the most"
 		}
 
 		// stopping is checked under the actor's lock, so an exit during a

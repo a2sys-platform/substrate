@@ -303,6 +303,7 @@ func do(ctx context.Context) error {
 	if ateworkerService.throttleMemory {
 		go ateworkerService.watchMemory(ctx)
 	}
+	go ateworkerService.watchDisk(ctx)
 
 	svr := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
@@ -381,6 +382,9 @@ const (
 type workloadSession struct {
 	rcmd       containerRuntime
 	containers []string
+	// actorDirs are the actor's directories, for watchDisk to find each
+	// container's overlay upper dir.
+	actorDirs *ateworkerpb.ActorDirs
 }
 
 // AteWorkerService is a service for shepherding single microvm.
@@ -430,6 +434,10 @@ type AteWorkerService struct {
 	// memory.max, with watchMemory killing the ones stuck there.
 	throttleMemory bool
 
+	// diskUsed reads the share of the node disk in use, for watchDisk. A field
+	// so tests can set it.
+	diskUsed func() (float64, error)
+
 	// readSandboxCgroup overrides cgroupstats.Read when set. Only tests set it:
 	// it is the seam that lets them interleave a lifecycle transition with the
 	// stats handlers' lock-free read, the way containerStatsReader does for the
@@ -475,6 +483,7 @@ func NewService(tunnel *atunnel.Tunnel, actorLogger *actorlog.ActorLogger, maxAc
 		exitChecks:       make(chan struct{}, containerExitChecks),
 		bootID:           bootID,
 		enableCoreTags:   checkCoreTagsSupported(),
+		diskUsed:         nodeDiskUsedPercent,
 	}
 	s.borrow = &memborrow.Ledger{Unbooked: s.unbookedMemory}
 	return s
@@ -816,7 +825,7 @@ func (s *AteWorkerService) RunWorkload(ctx context.Context, req *ateworkerpb.Run
 	}
 
 	s.actorLogger.EmitLifecycleLog(ctx, "Actor started", attribution)
-	s.setSession(req.GetActorUid(), &workloadSession{rcmd: rcmd, containers: containerNames(req.GetSpec().GetContainers())})
+	s.setSession(req.GetActorUid(), &workloadSession{rcmd: rcmd, containers: containerNames(req.GetSpec().GetContainers()), actorDirs: req.GetActorDirs()})
 	s.recordInitial(ctx, hosted)
 	s.watchSandbox(ctx, hosted, req.GetRunscPath(), req.GetActorDirs(), req.GetSpec().GetContainers())
 
@@ -1348,7 +1357,7 @@ func (s *AteWorkerService) RestoreWorkload(ctx context.Context, req *ateworkerpb
 	})
 
 	s.actorLogger.EmitLifecycleLog(ctx, "Actor restored", attribution)
-	s.setSession(req.GetActorUid(), &workloadSession{rcmd: rcmd, containers: containerNames(containers)})
+	s.setSession(req.GetActorUid(), &workloadSession{rcmd: rcmd, containers: containerNames(containers), actorDirs: req.GetActorDirs()})
 	s.recordInitial(ctx, hosted)
 	s.watchSandbox(ctx, hosted, req.GetRunscPath(), req.GetActorDirs(), containers)
 
