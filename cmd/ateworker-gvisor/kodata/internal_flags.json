@@ -5,7 +5,7 @@
     "--alsologtostderr",
     "--allow-suid",
     "--host-settings=ignore",
-    "--overlay2=root:self,size=10g"
+    "--overlay2=root:self,size=20g"
   ],
   "commands": {
     "create": {
