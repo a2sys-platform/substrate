@@ -58,6 +58,8 @@ type hostedActor struct {
 	memoryBytes int64
 	// memory kills the sandbox once it is stuck at its memory.high.
 	memory cgroup.MemoryGuard
+	// diskKilled is set once checkDisk kills the sandbox to free the node disk.
+	diskKilled atomic.Bool
 }
 
 // admitActor reserves capacity before network setup. An actor that is already

@@ -284,6 +284,7 @@ func do(ctx context.Context) error {
 	if ateworkerService.throttleMemory {
 		go ateworkerService.watchMemory(ctx)
 	}
+	go ateworkerService.watchDisk(ctx)
 
 	svr := grpc.NewServer(
 		grpc.StatsHandler(otelgrpc.NewServerHandler()),
@@ -407,6 +408,10 @@ type AteWorkerService struct {
 	// memory.max, with watchMemory killing the ones stuck there.
 	throttleMemory bool
 
+	// diskUsed reads the share of the node disk in use, for watchDisk. A field
+	// so tests can set it.
+	diskUsed func() (float64, error)
+
 	// readSandboxCgroup overrides cgroupstats.Read when set. Only tests set it:
 	// it is the seam that lets them interleave a lifecycle transition with the
 	// stats handlers' lock-free read, the way containerStatsReader does for the
@@ -441,6 +446,7 @@ func NewService(tunnel *atunnel.Tunnel, actorLogger *actorlog.ActorLogger, maxAc
 		checkpointWrites: make(chan struct{}, checkpointWriteSlots),
 		bootID:           bootID,
 		enableCoreTags:   checkCoreTagsSupported(),
+		diskUsed:         nodeDiskUsedPercent,
 	}
 	s.borrow = &memborrow.Ledger{Unbooked: s.unbookedMemory}
 	return s
