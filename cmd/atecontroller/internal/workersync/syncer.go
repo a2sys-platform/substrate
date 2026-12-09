@@ -43,6 +43,13 @@ import (
 // the pod informer is narrowed by.
 const workerPodLabel = "ate.dev/worker-pool"
 
+// workerUnavailableAnnotation, set to "true" on a worker pod, keeps its Worker
+// UNAVAILABLE while the pod stays Ready, so no new Actor is placed there and the
+// Actors already assigned keep running. Whatever lowers a WorkerPool's replicas
+// sets it on a worker it counted empty, so that the worker stays empty until its
+// pod is gone, and removes it to put the worker back in use.
+const workerUnavailableAnnotation = "a2sys.ai/worker-unavailable"
+
 // workerPoolIndex maps a WorkerPool namespace/name to the worker Pods labeled
 // as members of that pool.
 const workerPoolIndex = "worker-pool"
@@ -348,7 +355,7 @@ func (s *WorkerPoolSyncer) createOrUpdateWorker(ctx context.Context, key workerK
 	// one carries as its precondition. ABORTED requeues the key; the retry
 	// re-fetches the worker.
 	if !available && w.GetStatus().GetState() == ateapi.WorkerState_WORKER_STATE_ACTIVE {
-		slog.InfoContext(ctx, "Syncer: marking worker unavailable (pod not Ready)", key.logAttrs()...)
+		slog.InfoContext(ctx, "Syncer: marking worker unavailable (pod not Ready, or marked unavailable)", key.logAttrs()...)
 		marked, err := s.client.MarkWorkerUnavailable(ctx, &ateapi.MarkWorkerUnavailableRequest{Worker: key.workerRef()})
 		if err != nil {
 			return err
@@ -377,17 +384,17 @@ func (s *WorkerPoolSyncer) createOrUpdateWorker(ctx context.Context, key workerK
 
 	// A DRAINING Worker is left alone: its pod is on its way out.
 	if available && w.GetStatus().GetState() == ateapi.WorkerState_WORKER_STATE_UNAVAILABLE {
-		slog.InfoContext(ctx, "Syncer: marking worker available (pod Ready)", key.logAttrs()...)
+		slog.InfoContext(ctx, "Syncer: marking worker available (pod Ready, not marked unavailable)", key.logAttrs()...)
 		_, err = s.client.MarkWorkerAvailable(ctx, &ateapi.MarkWorkerAvailableRequest{Worker: key.workerRef()})
 		return err
 	}
 	return nil
 }
 
-// isWorkerAvailable reports whether the pod is Ready with an IP, and so can
-// take Actors.
+// isWorkerAvailable reports whether the pod is Ready with an IP and not marked
+// unavailable, and so can take Actors.
 func isWorkerAvailable(pod *corev1.Pod) bool {
-	if len(pod.Status.PodIPs) == 0 {
+	if len(pod.Status.PodIPs) == 0 || pod.Annotations[workerUnavailableAnnotation] == "true" {
 		return false
 	}
 	for _, condition := range pod.Status.Conditions {

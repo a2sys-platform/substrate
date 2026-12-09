@@ -1262,6 +1262,43 @@ func TestSyncer_PodWithIPButNotReadyIsUnavailable(t *testing.T) {
 	}
 }
 
+// A worker pod marked unavailable stays Ready, so only the annotation takes its
+// Worker out of placement, and removing it puts the Worker back.
+func TestSyncer_PodMarkedUnavailableIsUnavailable(t *testing.T) {
+	ctx := context.Background()
+	ns, poolName := "ns-syncer-marked", "pool1"
+
+	api := newFakeControl()
+	s, pods, _ := setupReconcileTest(t, api, workerPool(ns, poolName, nil))
+	pod := workerPod(ns, "worker-marked-1", poolName, testPodUID, "10.0.0.9")
+	key := seedPod(t, pods, pod)
+	mustReconcile(t, ctx, s, key)
+	if got := api.get(testPodUID); !workerActive(got) {
+		t.Fatalf("worker of an unmarked Ready pod = %v, want ACTIVE", got.GetStatus().GetState())
+	}
+
+	for _, step := range []struct {
+		value string
+		want  ateapi.WorkerState
+	}{
+		{"true", ateapi.WorkerState_WORKER_STATE_UNAVAILABLE},
+		{"", ateapi.WorkerState_WORKER_STATE_ACTIVE},
+	} {
+		pod = pod.DeepCopy()
+		pod.Annotations = map[string]string{}
+		if step.value != "" {
+			pod.Annotations[workerUnavailableAnnotation] = step.value
+		}
+		if err := pods.Update(pod); err != nil {
+			t.Fatalf("update pod: %v", err)
+		}
+		mustReconcile(t, ctx, s, key)
+		if state := api.get(testPodUID).GetStatus().GetState(); state != step.want {
+			t.Errorf("annotation %q: state = %v, want %v", step.value, state, step.want)
+		}
+	}
+}
+
 // A pod that got an IP but never turned Ready is registered unavailable, and
 // deregistered when it goes.
 func TestSyncer_DeleteNeverReadyPod(t *testing.T) {
