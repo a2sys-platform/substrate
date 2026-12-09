@@ -35,6 +35,20 @@ const (
 	// the cache expires. An actor cannot set it: its bytes are the tunnel's
 	// payload, not the CONNECT.
 	EgressPolicyVersionHeader = "ate-egress-policy-version"
+
+	// NoRouterReplayHeader is the request header a client sets to "true" to
+	// retry stale ingress cache hits itself. The router then serves the
+	// request from the cache even if it has a body, and never replays it.
+	// The Envoy routes strip it before the request reaches the actor.
+	NoRouterReplayHeader = "x-ate-no-router-replay"
+
+	// NotDeliveredHeader is the response header the ingress cache sets to
+	// "true" on a stale hit it did not replay, when no byte of the request
+	// reached the actor. Envoy strips it unconditionally from actor response
+	// headers (via route ResponseHeadersToRemove) and HTTP/2 response trailers
+	// (via envoy.filters.http.header_mutation), even when IngressCache is off;
+	// agentgateway neither emits nor strips it.
+	NotDeliveredHeader = "x-ate-not-delivered"
 )
 
 // ParseTargetActor parses and validates a TargetActorHeader value.
