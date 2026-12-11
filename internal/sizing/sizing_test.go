@@ -35,6 +35,35 @@ func TestFromLimitsClampsNegative(t *testing.T) {
 	}
 }
 
+func TestFromResources(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   *ateworkerpb.ResourceRequirements
+		want SandboxSize
+	}{{
+		name: "limits book themselves",
+		in:   &ateworkerpb.ResourceRequirements{Limits: &ateworkerpb.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30}},
+		want: SandboxSize{MilliCPU: 1000, MemoryBytes: 1 << 30, BookedMilliCPU: 1000, BookedMemoryBytes: 1 << 30},
+	}, {
+		name: "requests book in place of the limits",
+		in: &ateworkerpb.ResourceRequirements{
+			Limits:   &ateworkerpb.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30},
+			Requests: &ateworkerpb.Resources{CpuMillicores: 250},
+		},
+		want: SandboxSize{MilliCPU: 1000, MemoryBytes: 1 << 30, BookedMilliCPU: 250, BookedMemoryBytes: 1 << 30},
+	}, {
+		name: "requests without limits",
+		in:   &ateworkerpb.ResourceRequirements{Requests: &ateworkerpb.Resources{CpuMillicores: 250, MemoryBytes: 256 << 20}},
+		want: SandboxSize{BookedMilliCPU: 250, BookedMemoryBytes: 256 << 20},
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := FromResources(tc.in); got != tc.want {
+				t.Errorf("FromResources() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestVCPUs(t *testing.T) {
 	cases := []struct {
 		milli int64
@@ -72,6 +101,22 @@ func TestApplyToOCISpec(t *testing.T) {
 	mem := spec.Linux.Resources.Memory
 	if mem == nil || mem.Limit == nil || *mem.Limit != 1073741824 {
 		t.Errorf("memory limit not set correctly: %+v", mem)
+	}
+}
+
+// Booked CPU sets shares, which runsc writes to cpu.weight, and no quota when
+// there is no limit.
+func TestApplyToOCISpecShares(t *testing.T) {
+	for _, tc := range []struct {
+		booked int64
+		want   uint64
+	}{{250, 256}, {1000, 1024}, {4000, 4096}, {1, 2}} {
+		spec := &specs.Spec{}
+		(SandboxSize{BookedMilliCPU: tc.booked}).ApplyToOCISpec(spec)
+		cpu := spec.Linux.Resources.CPU
+		if cpu.Shares == nil || *cpu.Shares != tc.want || cpu.Quota != nil || spec.Linux.Resources.Memory != nil {
+			t.Errorf("ApplyToOCISpec(booked %d) = %+v, memory %+v, want shares %d and nothing else", tc.booked, cpu, spec.Linux.Resources.Memory, tc.want)
+		}
 	}
 }
 

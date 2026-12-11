@@ -38,7 +38,7 @@ type runsc struct {
 	actorUID string
 	// actorDirs are the actor's directories, from the request.
 	actorDirs *ateworkerpb.ActorDirs
-	// size is the actor's declared limits.
+	// size is the actor's declared limits and what it books.
 	size sizing.SandboxSize
 	// durableVolumes are the durable-dir volume names declared to the sandbox.
 	durableVolumes []string

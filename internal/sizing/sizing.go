@@ -23,6 +23,8 @@
 package sizing
 
 import (
+	"cmp"
+
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"go.ate.dev/substrate/internal/proto/ateworkerpb"
 )
@@ -40,13 +42,41 @@ type SandboxSize struct {
 	MilliCPU int64
 	// MemoryBytes is the memory limit in bytes, or 0 if unset.
 	MemoryBytes int64
+	// BookedMilliCPU and BookedMemoryBytes are what the actor books on the
+	// worker: its request, or its limit where it has no request. 0 if neither
+	// is set. Only FromResources sets them.
+	BookedMilliCPU    int64
+	BookedMemoryBytes int64
 }
 
 // FromLimits builds a SandboxSize from an actor's declared limits as carried
-// on the worker RPCs. It is runtime-agnostic; both ateworker-gvisor and
-// ateworker-microvm call it. Negative values are clamped to zero ("unset").
+// on the worker RPCs. ateworker-microvm calls it. Negative values are clamped
+// to zero ("unset").
 func FromLimits(l *ateworkerpb.Resources) SandboxSize {
 	return SandboxSize{MilliCPU: max(l.GetCpuMillicores(), 0), MemoryBytes: max(l.GetMemoryBytes(), 0)}
+}
+
+// FromResources is FromLimits plus what the actor books. ateworker-gvisor
+// calls it.
+func FromResources(r *ateworkerpb.ResourceRequirements) SandboxSize {
+	s := FromLimits(r.GetLimits())
+	s.BookedMilliCPU = cmp.Or(max(r.GetRequests().GetCpuMillicores(), 0), s.MilliCPU)
+	s.BookedMemoryBytes = cmp.Or(max(r.GetRequests().GetMemoryBytes(), 0), s.MemoryBytes)
+	return s
+}
+
+// cpuShares converts booked millicores to OCI cpu shares the way the kubelet
+// does for a container's CPU request. runsc writes them to the cgroup v2
+// cpu.weight, so CPU in contention is split in proportion to what each
+// sandbox booked.
+// https://github.com/kubernetes/kubernetes/blob/v1.35.0/pkg/kubelet/cm/helpers_linux.go#L90-L106
+func cpuShares(milliCPU int64) uint64 {
+	const (
+		minShares    = 2
+		maxShares    = 262144
+		sharesPerCPU = 1024
+	)
+	return uint64(min(max(milliCPU*sharesPerCPU/1000, minShares), maxShares))
 }
 
 // VCPUs converts the CPU limit to a whole vCPU count for the micro-VM, rounding
@@ -64,13 +94,14 @@ func (s SandboxSize) VCPUs() int {
 	return int(v)
 }
 
-// ApplyToOCISpec writes the pod's CPU/memory limits into the container OCI spec's
-// linux.resources so the sandbox cgroup is created with the right values. This is
-// the gVisor sandbox-cgroup path: only ateworker-gvisor calls it, so runsc applies the
-// result to the host cgroup leaf. Fields that are unset in SandboxSize are left
-// untouched, preserving any existing values on the spec.
+// ApplyToOCISpec writes the pod's CPU/memory limits, and CPU shares for its
+// booked CPU, into the container OCI spec's linux.resources so the sandbox
+// cgroup is created with the right values. This is the gVisor sandbox-cgroup
+// path: only ateworker-gvisor calls it, so runsc applies the result to the host
+// cgroup leaf. Fields that are unset in SandboxSize are left untouched,
+// preserving any existing values on the spec.
 func (s SandboxSize) ApplyToOCISpec(spec *specs.Spec) {
-	if s.MilliCPU <= 0 && s.MemoryBytes <= 0 {
+	if s.MilliCPU <= 0 && s.MemoryBytes <= 0 && s.BookedMilliCPU <= 0 {
 		return
 	}
 	if spec.Linux == nil {
@@ -87,6 +118,13 @@ func (s SandboxSize) ApplyToOCISpec(spec *specs.Spec) {
 		quota := s.MilliCPU * cpuQuotaPeriodMicros / 1000
 		spec.Linux.Resources.CPU.Period = &period
 		spec.Linux.Resources.CPU.Quota = &quota
+	}
+	if s.BookedMilliCPU > 0 {
+		if spec.Linux.Resources.CPU == nil {
+			spec.Linux.Resources.CPU = &specs.LinuxCPU{}
+		}
+		shares := cpuShares(s.BookedMilliCPU)
+		spec.Linux.Resources.CPU.Shares = &shares
 	}
 	if s.MemoryBytes > 0 {
 		if spec.Linux.Resources.Memory == nil {

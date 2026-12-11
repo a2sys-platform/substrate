@@ -135,6 +135,12 @@ func memoryUsed(dir string) (uint64, error) {
 	return sumMemoryStat(dir, memoryUsedStats...)
 }
 
+// LeafMemoryUsed is memoryUsed for the leaf root/name.
+func LeafMemoryUsed(root, name string) (int64, error) {
+	used, err := memoryUsed(filepath.Join(root, name))
+	return int64(used), err
+}
+
 // memoryUsedStats are the memory.stat keys memoryUsed sums
 var memoryUsedStats = []string{"anon", "shmem", "kernel", "sock"}
 

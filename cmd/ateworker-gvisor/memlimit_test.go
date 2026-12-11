@@ -134,3 +134,74 @@ func TestCheckMemoryKillsOncePausesForCheckpoint(t *testing.T) {
 		t.Errorf("sandbox was killed twice")
 	}
 }
+
+// On a worker short of memory, the sandbox most over its request is killed,
+// never one within its request, and nothing is killed below the threshold.
+func TestCheckWorkerMemory(t *testing.T) {
+	const mib = 1 << 20
+	type sandbox struct {
+		uid          string
+		booked, used int64
+	}
+	for _, tc := range []struct {
+		name      string
+		podUsed   int64
+		sandboxes []sandbox
+		want      []string // killed, one per check
+	}{{
+		name:      "the one most over its request, then the next",
+		podUsed:   950 * mib,
+		sandboxes: []sandbox{{"within", 600 * mib, 500 * mib}, {"over-less", 100 * mib, 200 * mib}, {"over-most", 50 * mib, 250 * mib}},
+		want:      []string{"over-most", "over-less", ""},
+	}, {
+		name:      "none within their requests",
+		podUsed:   950 * mib,
+		sandboxes: []sandbox{{"a", 500 * mib, 500 * mib}, {"b", 450 * mib, 400 * mib}},
+		want:      []string{""},
+	}, {
+		name:      "below the threshold",
+		podUsed:   850 * mib,
+		sandboxes: []sandbox{{"over", 50 * mib, 800 * mib}},
+		want:      []string{""},
+	}} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeCgroupFiles(t, root, map[string]string{
+				"memory.max":  strconv.Itoa(1000*mib) + "\n",
+				"memory.stat": "anon " + strconv.FormatInt(tc.podUsed, 10) + "\nfile 0\n",
+			})
+			s := &AteWorkerService{cgroupRoot: root, actors: map[string]*hostedActor{}}
+			for _, sb := range tc.sandboxes {
+				s.actors[sb.uid] = &hostedActor{attribution: resources.ActorAttribution{UID: sb.uid}, memoryBytes: sb.booked}
+				leaf := s.sandboxLeaf(sb.uid)
+				if err := os.Mkdir(leaf, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeCgroupFiles(t, leaf, map[string]string{
+					"memory.stat":   "anon " + strconv.FormatInt(sb.used, 10) + "\n",
+					"cgroup.kill":   "",
+					"cgroup.events": "populated 0\n",
+				})
+			}
+			for i, want := range tc.want {
+				s.checkWorkerMemory(context.Background())
+				// waits out the kill
+				s.workerMemoryKill.Lock()
+				s.workerMemoryKill.Unlock()
+				var killed []string
+				for _, sb := range tc.sandboxes {
+					if readCgroupFile(t, s.sandboxLeaf(sb.uid), "cgroup.kill") == "1" {
+						killed = append(killed, sb.uid)
+						writeCgroupFiles(t, s.sandboxLeaf(sb.uid), map[string]string{"cgroup.kill": ""})
+						if !s.actors[sb.uid].workerMemoryKilled.Load() {
+							t.Errorf("check %d: %s killed but not marked", i, sb.uid)
+						}
+					}
+				}
+				if got := strings.Join(killed, ","); got != want {
+					t.Errorf("check %d killed %q, want %q", i, got, want)
+				}
+			}
+		})
+	}
+}
