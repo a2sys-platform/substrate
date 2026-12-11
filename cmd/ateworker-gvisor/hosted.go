@@ -54,12 +54,16 @@ type hostedActor struct {
 	// nothing that waits on it later can be fooled by a reused pid. Nil if it
 	// could not be pinned. Set once, under the actor's lock.
 	sandbox *sandboxProcess
-	// memoryBytes is the actor's memory limit, what it books on the worker.
+	// memoryBytes is what the actor books on the worker: its memory request,
+	// or its limit when it has no request.
 	memoryBytes int64
 	// memory kills the sandbox once it is stuck at its memory.high.
 	memory cgroup.MemoryGuard
 	// diskKilled is set once checkDisk kills the sandbox to free the node disk.
 	diskKilled atomic.Bool
+	// workerMemoryKilled is set once checkWorkerMemory kills the sandbox to
+	// free the worker's memory.
+	workerMemoryKilled atomic.Bool
 }
 
 // admitActor reserves capacity before network setup. An actor that is already

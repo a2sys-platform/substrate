@@ -62,6 +62,8 @@ func (s *AteWorkerService) watchSandbox(ctx context.Context, hosted *hostedActor
 			message = "killed for exceeding its memory limit"
 		} else if hosted.diskKilled.Load() {
 			message = "killed to free the node disk, to which it had written the most"
+		} else if hosted.workerMemoryKilled.Load() {
+			message = "killed to free the worker's memory, of which it used the most over its request"
 		}
 
 		// stopping is checked under the actor's lock, so an exit during a

@@ -174,10 +174,11 @@ func actorLeafMemory(root, actorUID string) (int64, error) {
 // clean page cache, which the kernel can reclaim. Both are 0 when the pod has no
 // limit.
 func PodMemory() (limit, unreclaimable int64, err error) {
-	return podMemory(Root)
+	return PodMemoryAt(Root)
 }
 
-func podMemory(root string) (limit, unreclaimable int64, err error) {
+// PodMemoryAt is PodMemory for the pod cgroup at root.
+func PodMemoryAt(root string) (limit, unreclaimable int64, err error) {
 	raw, err := os.ReadFile(filepath.Join(root, "memory.max"))
 	if err != nil {
 		return 0, 0, err

@@ -281,9 +281,7 @@ func do(ctx context.Context) error {
 	defer usageStdout.Close()
 	ateworkerService.usage = workerstats.NewUsageEmitter(lp, usageStdout, pool)
 	defer workerstats.StartSampler(ctx, *usageSampleInterval, func(ctx context.Context) { ateworkerService.sweepUsage(ctx) })()
-	if ateworkerService.throttleMemory {
-		go ateworkerService.watchMemory(ctx)
-	}
+	go ateworkerService.watchMemory(ctx)
 	go ateworkerService.watchDisk(ctx)
 
 	svr := grpc.NewServer(
@@ -407,6 +405,9 @@ type AteWorkerService struct {
 	// throttleMemory is set when sandboxes get memory.high in place of
 	// memory.max, with watchMemory killing the ones stuck there.
 	throttleMemory bool
+
+	// workerMemoryKill is held while checkWorkerMemory checks or kills.
+	workerMemoryKill sync.Mutex
 
 	// diskUsed reads the share of the node disk in use, for watchDisk. A field
 	// so tests can set it.
@@ -707,7 +708,7 @@ func (s *AteWorkerService) RunWorkload(ctx context.Context, req *ateworkerpb.Run
 		return nil, err
 	}
 	// Publish attribution before boot so stats can include startup usage.
-	hosted, err := s.hostActor(ctx, attribution, req.GetActorDirs(), sizing.FromLimits(req.GetResources().GetLimits()).MemoryBytes)
+	hosted, err := s.hostActor(ctx, attribution, req.GetActorDirs(), sizing.FromResources(req.GetResources()).BookedMemoryBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -715,7 +716,7 @@ func (s *AteWorkerService) RunWorkload(ctx context.Context, req *ateworkerpb.Run
 		path:           req.GetRunscPath(),
 		actorUID:       req.GetActorUid(),
 		actorDirs:      req.GetActorDirs(),
-		size:           sizing.FromLimits(req.GetResources().GetLimits()),
+		size:           sizing.FromResources(req.GetResources()),
 		durableVolumes: durableVolumeNames(req.GetSpec()),
 		containers:     req.GetSpec().GetContainers(),
 		flags:          s.flags,
@@ -1185,7 +1186,7 @@ func (s *AteWorkerService) RestoreWorkload(ctx context.Context, req *ateworkerpb
 	if err != nil {
 		return nil, err
 	}
-	hosted, err := s.hostActor(ctx, attribution, req.GetActorDirs(), sizing.FromLimits(req.GetResources().GetLimits()).MemoryBytes)
+	hosted, err := s.hostActor(ctx, attribution, req.GetActorDirs(), sizing.FromResources(req.GetResources()).BookedMemoryBytes)
 	timing.netSetup = lap(&tLast)
 	if err != nil {
 		return nil, err
@@ -1194,7 +1195,7 @@ func (s *AteWorkerService) RestoreWorkload(ctx context.Context, req *ateworkerpb
 		path:           req.GetRunscPath(),
 		actorUID:       req.GetActorUid(),
 		actorDirs:      req.GetActorDirs(),
-		size:           sizing.FromLimits(req.GetResources().GetLimits()),
+		size:           sizing.FromResources(req.GetResources()),
 		durableVolumes: durableVolumeNames(req.GetSpec()),
 		containers:     req.GetSpec().GetContainers(),
 		flags:          s.flags,

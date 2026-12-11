@@ -101,8 +101,15 @@ func swapMemoryMaxForHigh(dir string) (uint64, error) {
 	return limit, nil
 }
 
-// watchMemory kills sandboxes that stay over their memory limit, until ctx is
-// done.
+// workerMemoryKillPercent is the share of the worker container's memory limit
+// that may be in use, page cache that reclaim can drop aside, before the
+// worker kills a sandbox to free memory. Sandboxes may book less than their
+// limit, or have none, so together they can reach the container's limit, and
+// an OOM kill there stops the whole worker (see cgroup.MemoryGuard).
+const workerMemoryKillPercent = 90
+
+// watchMemory kills sandboxes that stay over their memory limit, and one at a
+// time while the worker is short of memory, until ctx is done.
 func (s *AteWorkerService) watchMemory(ctx context.Context) {
 	ticker := time.NewTicker(cgroup.MemoryGuardInterval)
 	defer ticker.Stop()
@@ -111,11 +118,67 @@ func (s *AteWorkerService) watchMemory(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			for _, h := range s.hostedActors() {
-				s.checkMemory(ctx, h)
+			if s.throttleMemory {
+				for _, h := range s.hostedActors() {
+					s.checkMemory(ctx, h)
+				}
 			}
+			s.checkWorkerMemory(ctx)
 		}
 	}
+}
+
+// checkWorkerMemory kills the sandbox that uses the most memory over what it
+// booked while the worker container uses workerMemoryKillPercent of its memory
+// limit. This is the kubelet's node-pressure eviction order without pod
+// priority: a sandbox using no more than it booked is never picked. It picks
+// no other until the kill ends.
+func (s *AteWorkerService) checkWorkerMemory(ctx context.Context) {
+	if !s.workerMemoryKill.TryLock() {
+		return
+	}
+	limit, used, err := cgroup.PodMemoryAt(s.cgroupRoot)
+	if err != nil || limit == 0 || used < limit/100*workerMemoryKillPercent {
+		s.workerMemoryKill.Unlock()
+		return
+	}
+	var pick *hostedActor
+	var pickUsed, pickOver int64
+	for _, h := range s.hostedActors() {
+		if h.stopping.Load() || h.memory.Killed() || h.workerMemoryKilled.Load() {
+			continue
+		}
+		u, err := cgroup.LeafMemoryUsed(s.cgroupRoot, filepath.Base(s.sandboxLeaf(h.attribution.UID)))
+		if err != nil {
+			// no sandbox yet, or it is going away
+			continue
+		}
+		if over := u - h.memoryBytes; over > pickOver {
+			pick, pickUsed, pickOver = h, u, over
+		}
+	}
+	if pick == nil {
+		s.workerMemoryKill.Unlock()
+		return
+	}
+	pick.workerMemoryKilled.Store(true)
+	attrs := append(ateattr.ActorLogAttrs(pick.attribution),
+		slog.Int64("workerMemoryLimitBytes", limit),
+		slog.Int64("workerMemoryUsedBytes", used),
+		slog.Int64("memoryBookedBytes", pick.memoryBytes),
+		slog.Int64(string(ateattr.StatsMemoryUsageKey), pickUsed))
+	slog.LogAttrs(ctx, slog.LevelWarn, "Killing the sandbox most over its memory request on a worker short of memory", attrs...)
+	go func() {
+		defer s.workerMemoryKill.Unlock()
+		killCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := cgroup.KillLeafUnder(killCtx, s.cgroupRoot, filepath.Base(s.sandboxLeaf(pick.attribution.UID))); err != nil {
+			// lets a later check pick it again
+			pick.workerMemoryKilled.Store(false)
+			attrs = append(attrs, slog.Any("err", err))
+			slog.LogAttrs(ctx, slog.LevelError, "Failed to kill a sandbox on a worker short of memory", attrs...)
+		}
+	}()
 }
 
 // checkMemory kills h's sandbox if it is stuck at its memory limit.
