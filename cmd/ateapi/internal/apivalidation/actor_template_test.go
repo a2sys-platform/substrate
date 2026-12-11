@@ -249,7 +249,8 @@ func TestValidateCreateActorTemplateRequest(t *testing.T) {
 			tmpl.Resources = &ateapi.ResourceRequirements{}
 		})},
 		field.ErrorList{
-			field.Required(field.NewPath("actor_template", "resources", "limits"), ""),
+			field.Required(field.NewPath("actor_template", "resources", "limits", "cpu_millicores"), ""),
+			field.Required(field.NewPath("actor_template", "resources", "limits", "memory_bytes"), ""),
 		},
 	}, {
 		"empty resources.limits",
@@ -259,6 +260,33 @@ func TestValidateCreateActorTemplateRequest(t *testing.T) {
 		field.ErrorList{
 			field.Required(field.NewPath("actor_template", "resources", "limits", "cpu_millicores"), ""),
 			field.Required(field.NewPath("actor_template", "resources", "limits", "memory_bytes"), ""),
+		},
+	}, {
+		"requests without limits",
+		&ateapi.CreateActorTemplateRequest{ActorTemplate: validActorTemplate(func(tmpl *ateapi.ActorTemplate) {
+			tmpl.Resources = &ateapi.ResourceRequirements{Requests: resources.CPUMemory(500, 256<<20)}
+		})},
+		nil,
+	}, {
+		"a request for one resource and a limit for the other",
+		&ateapi.CreateActorTemplateRequest{ActorTemplate: validActorTemplate(func(tmpl *ateapi.ActorTemplate) {
+			tmpl.Resources = &ateapi.ResourceRequirements{Requests: resources.CPUMemory(500, 0), Limits: resources.CPUMemory(0, 512<<20)}
+		})},
+		nil,
+	}, {
+		"requests up to the limits",
+		&ateapi.CreateActorTemplateRequest{ActorTemplate: validActorTemplate(func(tmpl *ateapi.ActorTemplate) {
+			tmpl.Resources = &ateapi.ResourceRequirements{Requests: resources.CPUMemory(500, 512<<20), Limits: resources.CPUMemory(1000, 512<<20)}
+		})},
+		nil,
+	}, {
+		"requests over the limits",
+		&ateapi.CreateActorTemplateRequest{ActorTemplate: validActorTemplate(func(tmpl *ateapi.ActorTemplate) {
+			tmpl.Resources = &ateapi.ResourceRequirements{Requests: resources.CPUMemory(2000, 1<<30), Limits: resources.CPUMemory(1000, 512<<20)}
+		})},
+		field.ErrorList{
+			field.Invalid(field.NewPath("actor_template", "resources", "requests", "cpu_millicores"), nil, ""),
+			field.Invalid(field.NewPath("actor_template", "resources", "requests", "memory_bytes"), nil, ""),
 		},
 	}}
 	for _, tt := range tests {
@@ -1056,6 +1084,12 @@ func TestValidateActorTemplate(t *testing.T) {
 		mutate: func(tmpl *ateapi.ActorTemplate) {
 			tmpl.Containers[0].Resources = &ateapi.ResourceRequirements{Limits: resources.CPUMemory(500, 2<<30)}
 		},
+	}, {
+		name: "container requests",
+		mutate: func(tmpl *ateapi.ActorTemplate) {
+			tmpl.Containers[0].Resources = &ateapi.ResourceRequirements{Requests: resources.CPUMemory(500, 2<<30)}
+		},
+		want: field.ErrorList{field.Forbidden(field.NewPath("containers").Index(0).Child("resources", "requests"), "")},
 	}, {
 		name: "negative cpu",
 		mutate: func(tmpl *ateapi.ActorTemplate) {

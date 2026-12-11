@@ -4014,3 +4014,11 @@ func TestAssignWorkerAttempt_RequiredCapabilities(t *testing.T) {
 type staticFleet []*ateapi.Worker
 
 func (f staticFleet) Workers() ([]*ateapi.Worker, error) { return f, nil }
+
+func TestSchedulingConstraintsCarryTheTemplatesResources(t *testing.T) {
+	limits, requests := resources.CPUMemory(2000, 4<<30), resources.CPUMemory(500, 1<<30)
+	c := schedulingConstraints(&ateapi.Actor{}, &ateapi.ActorTemplate{Resources: &ateapi.ResourceRequirements{Limits: limits, Requests: requests}})
+	if !proto.Equal(c.Limits, limits) || !proto.Equal(c.Requests, requests) {
+		t.Errorf("schedulingConstraints() has limits %v and requests %v, want %v and %v", c.Limits, c.Requests, limits, requests)
+	}
+}

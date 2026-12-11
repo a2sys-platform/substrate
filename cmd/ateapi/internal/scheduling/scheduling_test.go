@@ -1065,12 +1065,14 @@ func TestBooking(t *testing.T) {
 		name        string
 		constraints Constraints
 		want        int64
+		wantCPU     int64
 	}{
-		{name: "cold boot books the default runtime's", constraints: Constraints{Limits: limits}, want: gib/2 + 4<<20 + 4<<20},
+		{name: "cold boot books the default runtime's", constraints: Constraints{Limits: limits}, want: gib/2 + 4<<20 + 4<<20, wantCPU: 500},
 		{
 			name:        "a restore books the matching runtime's",
 			constraints: Constraints{Limits: limits, SnapshotRuntime: hardware.NewRequirement(old)},
 			want:        gib/2 + 16<<20,
+			wantCPU:     500,
 		},
 		{
 			// relaxing what the worker must match doesn't change the runtime the
@@ -1078,17 +1080,37 @@ func TestBooking(t *testing.T) {
 			name:        "a relaxed restore still books the matching runtime's",
 			constraints: Constraints{Limits: limits, SnapshotRuntime: hardware.NewRequirement(old), MinFidelity: ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS},
 			want:        gib/2 + 16<<20,
+			wantCPU:     500,
+		},
+		{
+			name:        "requests book in place of the limits",
+			constraints: Constraints{Limits: limits, Requests: &ateapi.Resources{CpuMillicores: 250, MemoryBytes: gib / 4}},
+			want:        gib/4 + 4<<20 + 2<<20,
+			wantCPU:     250,
+		},
+		{
+			name:        "a resource with no request books its limit",
+			constraints: Constraints{Limits: limits, Requests: &ateapi.Resources{MemoryBytes: gib / 4}},
+			want:        gib/4 + 4<<20 + 2<<20,
+			wantCPU:     500,
+		},
+		{
+			name:        "requests book without limits",
+			constraints: Constraints{Requests: &ateapi.Resources{CpuMillicores: 250, MemoryBytes: gib / 4}},
+			want:        gib/4 + 4<<20 + 2<<20,
+			wantCPU:     250,
 		},
 		{
 			name:        "a relaxed restore nothing matches books the default runtime's",
 			constraints: Constraints{Limits: limits, SnapshotRuntime: hardware.NewRequirement(sandboxRuntime("microvm", "amd64", "gone")), MinFidelity: ateapi.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS},
 			want:        gib/2 + 4<<20 + 4<<20,
+			wantCPU:     500,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := Booking(w, tc.constraints)
-			if !ok || got.GetMemoryBytes() != tc.want || got.GetCpuMillicores() != 500 {
-				t.Errorf("Booking() = %v, %v, want %d memory bytes and 500 millicores", got, ok, tc.want)
+			if !ok || got.GetMemoryBytes() != tc.want || got.GetCpuMillicores() != tc.wantCPU {
+				t.Errorf("Booking() = %v, %v, want %d memory bytes and %d millicores", got, ok, tc.want, tc.wantCPU)
 			}
 		})
 	}
@@ -1128,5 +1150,26 @@ func TestHasRoomBooksRuntimeOverhead(t *testing.T) {
 	}
 	if !s.HasRoom(roomy, constraints) {
 		t.Error("HasRoom() = false with room for the actor and its overhead, want true")
+	}
+}
+
+// Schedule and the fit check book an actor's requests, not its limits: an actor
+// whose limit exceeds every worker but whose request fits is placed, and one
+// that only lacks room on a busy worker is out of capacity, not too large.
+func TestScheduleBooksRequests(t *testing.T) {
+	tierTwo := map[string]string{"tier": "2"}
+	c := Constraints{Limits: resources.CPUMemory(2000, 0), Requests: resources.CPUMemory(500, 0)}
+
+	s := New(fleet{worker("w-small", "gvisor", "node-a", tierTwo, withCapacity(1000, 1<<30))}, WithIntn(firstIntn))
+	got, err := s.Schedule(context.Background(), c)
+	if err != nil || got.Worker.GetWorkerPod() != "w-small" || got.Booking.GetCpuMillicores() != 500 {
+		t.Errorf("Schedule() = %v, %v; want w-small booking 500m", got, err)
+	}
+
+	s = New(fleet{worker("w-busy", "gvisor", "node-a", tierTwo, withMaxActors(2), withCapacity(1000, 1<<30),
+		assignedFor("demo", "other", resources.CPUMemory(800, 0)))}, WithIntn(firstIntn))
+	_, err = s.Schedule(context.Background(), c)
+	if !errors.Is(err, ErrNoCapacity) || errors.Is(err, ErrDoesNotFit) {
+		t.Errorf("Schedule() error = %v; want ErrNoCapacity without ErrDoesNotFit", err)
 	}
 }

@@ -16,6 +16,7 @@
 package scheduling
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,6 +69,10 @@ type Constraints struct {
 	// Limits are the actor's declared resource limits, in the units a Worker
 	// reports its capacity in, so the two subtract.
 	Limits *ateapi.Resources
+
+	// Requests are the actor's declared resource requests, in the same units.
+	// A resource with no request books its limit.
+	Requests *ateapi.Resources
 }
 
 // effectiveMinFidelity returns MinFidelity, or SNAPSHOT_FIDELITY_MEMORY when
@@ -98,8 +103,8 @@ type Placement struct {
 	// Requirement (it measures runtime compatibility, not the snapshot's own
 	// fidelity).
 	Fidelity ateapi.SnapshotFidelity
-	// Booking is the actor's limits plus the overhead of the runtime it runs
-	// under on Worker.
+	// Booking is the actor's requests, or its limits where it has none, plus
+	// the overhead of the runtime it runs under on Worker.
 	Booking *ateapi.Resources
 }
 
@@ -163,6 +168,7 @@ func (s *scheduler) Schedule(ctx context.Context, constraints Constraints) (Plac
 	}
 
 	minFidelity := constraints.effectiveMinFidelity()
+	booked := constraints.booked()
 	var (
 		bestFidelity ateapi.SnapshotFidelity
 		candidates   []candidate
@@ -175,7 +181,7 @@ func (s *scheduler) Schedule(ctx context.Context, constraints Constraints) (Plac
 		if fidelity < minFidelity || fidelity < bestFidelity {
 			continue
 		}
-		booking, ok := bookingFor(constraints.Limits, rt.GetActorOverhead())
+		booking, ok := bookingFor(booked, rt.GetActorOverhead())
 		if !ok {
 			continue
 		}
@@ -223,6 +229,7 @@ func (s *scheduler) Schedule(ctx context.Context, constraints Constraints) (Plac
 // TODO(#198): check WorkerPool sizes too.
 func doesNotFit(workers []*ateapi.Worker, constraints Constraints) bool {
 	minFidelity := constraints.effectiveMinFidelity()
+	booked := constraints.booked()
 	eligible := false
 	for _, worker := range workers {
 		// A DRAINING worker never takes actors again, so its size is
@@ -242,7 +249,7 @@ func doesNotFit(workers []*ateapi.Worker, constraints Constraints) bool {
 		eligible = true
 		// The worker meets the constraints. If the actor fits its whole
 		// capacity, it may fit once the worker frees room or becomes ACTIVE.
-		if booking, ok := bookingFor(constraints.Limits, rt.GetActorOverhead()); ok && fitsEmpty(worker, booking) {
+		if booking, ok := bookingFor(booked, rt.GetActorOverhead()); ok && fitsEmpty(worker, booking) {
 			return false
 		}
 	}
@@ -371,28 +378,42 @@ func (s *scheduler) HasRoom(worker *ateapi.Worker, constraints Constraints) bool
 	return ok
 }
 
-// Booking is what an actor takes from the worker's capacity: its limits plus
-// the overhead of the worker runtime it would run under there. It reports
-// false when that doesn't fit in an int64, and the actor doesn't fit on the worker.
+// Booking is what an actor takes from the worker's capacity: its requests,
+// or its limits where it has none, plus the overhead of the worker runtime it
+// would run under there. It reports false when that doesn't fit in an int64,
+// and the actor doesn't fit on the worker.
 func Booking(worker *ateapi.Worker, constraints Constraints) (*ateapi.Resources, bool) {
 	overhead := constraints.SnapshotRuntime.WorkerRuntimeFor(worker.GetStatus()).GetActorOverhead()
-	return bookingFor(constraints.Limits, overhead)
+	return bookingFor(constraints.booked(), overhead)
 }
 
-func bookingFor(limits *ateapi.Resources, overhead *ateapi.RuntimeOverhead) (*ateapi.Resources, bool) {
+// booked is what the actor books before runtime overhead: each resource's
+// request, or its limit where the request is unset or 0.
+func (c Constraints) booked() *ateapi.Resources {
+	r := c.Requests
+	if r == nil {
+		return c.Limits
+	}
+	return &ateapi.Resources{
+		CpuMillicores: cmp.Or(r.GetCpuMillicores(), c.Limits.GetCpuMillicores()),
+		MemoryBytes:   cmp.Or(r.GetMemoryBytes(), c.Limits.GetMemoryBytes()),
+	}
+}
+
+func bookingFor(booked *ateapi.Resources, overhead *ateapi.RuntimeOverhead) (*ateapi.Resources, bool) {
 	if overhead == nil {
-		return limits, true
+		return booked, true
 	}
-	limit := limits.GetMemoryBytes()
-	scaled, ok := perGiB(limit, overhead.GetMemoryBytesPerGib())
+	request := booked.GetMemoryBytes()
+	scaled, ok := perGiB(request, overhead.GetMemoryBytesPerGib())
 	if !ok {
 		return nil, false
 	}
-	memory, ok := sum(limit, overhead.GetMemoryBytes(), scaled)
+	memory, ok := sum(request, overhead.GetMemoryBytes(), scaled)
 	if !ok {
 		return nil, false
 	}
-	return &ateapi.Resources{CpuMillicores: limits.GetCpuMillicores(), MemoryBytes: memory}, true
+	return &ateapi.Resources{CpuMillicores: booked.GetCpuMillicores(), MemoryBytes: memory}, true
 }
 
 // perGiB scales rate bytes per GiB to n bytes, and reports false on overflow.
