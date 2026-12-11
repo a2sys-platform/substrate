@@ -279,6 +279,12 @@ message ResourceRequirements {
   //
   // +k8s:optional
   Resources limits = 1;
+
+  // requests is what the actor books on its worker. Unset, or 0 for a
+  // resource, books the limit.
+  //
+  // +k8s:optional
+  Resources requests = 2;
 }
 
 // Resources is an amount of each compute resource.
@@ -586,7 +592,7 @@ message RunRequest {
   // +k8s:optional
   optional EgressGateway egress_gateway = 9;
 
-  // The actor's declared size, from the ActorTemplate's resource limits. atelet
+  // The actor's declared size, from the ActorTemplate's resources. atelet
   // passes these through to the sandbox so it is sized to the actor (not the
   // whole host or worker pod). A zero limit keeps the runtime default.
   //
@@ -1207,7 +1213,7 @@ message RestoreRequest {
   // +k8s:optional
   optional EgressGateway egress_gateway = 9;
 
-  // The actor's declared size, from the ActorTemplate's resource limits. For
+  // The actor's declared size, from the ActorTemplate's resources. For
   // gVisor and micro-VM VOLUMES restores the sandbox is (re)sized to these;
   // for a MEMORY micro-VM restore the size baked into the snapshot wins. Zero
   // means "unset": keep the runtime default.

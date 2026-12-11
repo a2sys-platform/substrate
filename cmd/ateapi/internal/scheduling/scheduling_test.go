@@ -738,12 +738,14 @@ func TestBooking(t *testing.T) {
 		name        string
 		constraints Constraints
 		want        int64
+		wantCPU     int64
 	}{
-		{name: "cold boot books the default runtime's", constraints: Constraints{Limits: limits}, want: gib/2 + 4<<20 + 4<<20},
+		{name: "cold boot books the default runtime's", constraints: Constraints{Limits: limits}, want: gib/2 + 4<<20 + 4<<20, wantCPU: 500},
 		{
 			name:        "a restore books the matching runtime's",
 			constraints: Constraints{Limits: limits, RequiredRuntime: hardware.NewRequirement(old), SnapshotRuntime: hardware.NewRequirement(old)},
 			want:        gib/2 + 16<<20,
+			wantCPU:     500,
 		},
 		{
 			// relaxing what the worker must match doesn't change the runtime the
@@ -751,12 +753,31 @@ func TestBooking(t *testing.T) {
 			name:        "a relaxed restore still books the matching runtime's",
 			constraints: Constraints{Limits: limits, SnapshotRuntime: hardware.NewRequirement(old)},
 			want:        gib/2 + 16<<20,
+			wantCPU:     500,
+		},
+		{
+			name:        "requests book in place of the limits",
+			constraints: Constraints{Limits: limits, Requests: &ateapi.Resources{CpuMillicores: 250, MemoryBytes: gib / 4}},
+			want:        gib/4 + 4<<20 + 2<<20,
+			wantCPU:     250,
+		},
+		{
+			name:        "a resource with no request books its limit",
+			constraints: Constraints{Limits: limits, Requests: &ateapi.Resources{MemoryBytes: gib / 4}},
+			want:        gib/4 + 4<<20 + 2<<20,
+			wantCPU:     500,
+		},
+		{
+			name:        "requests book without limits",
+			constraints: Constraints{Requests: &ateapi.Resources{CpuMillicores: 250, MemoryBytes: gib / 4}},
+			want:        gib/4 + 4<<20 + 2<<20,
+			wantCPU:     250,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := Booking(w, tc.constraints)
-			if !ok || got.GetMemoryBytes() != tc.want || got.GetCpuMillicores() != 500 {
-				t.Errorf("Booking() = %v, %v, want %d memory bytes and 500 millicores", got, ok, tc.want)
+			if !ok || got.GetMemoryBytes() != tc.want || got.GetCpuMillicores() != tc.wantCPU {
+				t.Errorf("Booking() = %v, %v, want %d memory bytes and %d millicores", got, ok, tc.want, tc.wantCPU)
 			}
 		})
 	}

@@ -1192,12 +1192,13 @@ message ActorTemplate {
   // +k8s:optional
   SnapshotConfig snapshot_config = 5;
 
-  // resources is the actor's compute size. Both cpu and memory limits are
-  // required: the scheduler books them against worker capacity, and a
-  // micro-VM is booted at that size.
+  // resources is the actor's compute size. cpu and memory each need a
+  // request or a limit: the scheduler books the request, or the limit where
+  // there is no request, against worker capacity. The limit caps the
+  // sandbox, and a micro-VM is booted at it.
   //
   // +k8s:required
-  // +k8s:customValidation # cpu and memory limits are both set
+  // +k8s:customValidation # cpu and memory each have a request or a limit, and a request is at most its limit
   ResourceRequirements resources = 6;
 
   // Egress policy for the golden Actor during initialization. The template
@@ -1222,6 +1223,12 @@ message ResourceRequirements {
   //
   // +k8s:optional
   Resources limits = 1;
+
+  // requests is what placement books against a worker's capacity. Unset, or
+  // 0 for a resource, books the limit.
+  //
+  // +k8s:optional
+  Resources requests = 2;
 }
 
 // Resources is an amount of each compute resource.
@@ -1389,9 +1396,11 @@ message Container {
   SecurityContext security_context = 8;
 
   // resources carries this container's compute limits, enforced inside the
-  // actor's sandbox. A limit of 0 leaves that resource unlimited.
+  // actor's sandbox. A limit of 0 leaves that resource unlimited. Requests are
+  // booked for the whole actor only, so a container may not set them.
   //
   // +k8s:optional
+  // +k8s:beta(since: "0.0")=+k8s:subfield(requests)=+k8s:forbidden # TODO: get rid of beta prefix
   ResourceRequirements resources = 9;
 }
 

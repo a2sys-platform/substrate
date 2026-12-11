@@ -560,6 +560,14 @@ func TestToAteletResources(t *testing.T) {
 		name: "both",
 		in:   &ateapi.ResourceRequirements{Limits: &ateapi.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30}},
 		want: &ateletpb.ResourceRequirements{Limits: &ateletpb.Resources{MemoryBytes: 1073741824, CpuMillicores: 1000}},
+	}, {
+		name: "requests only",
+		in:   &ateapi.ResourceRequirements{Requests: &ateapi.Resources{CpuMillicores: 250, MemoryBytes: 256 << 20}},
+		want: &ateletpb.ResourceRequirements{Limits: &ateletpb.Resources{}, Requests: &ateletpb.Resources{CpuMillicores: 250, MemoryBytes: 256 << 20}},
+	}, {
+		name: "requests and limits",
+		in:   &ateapi.ResourceRequirements{Requests: &ateapi.Resources{CpuMillicores: 250}, Limits: &ateapi.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30}},
+		want: &ateletpb.ResourceRequirements{Requests: &ateletpb.Resources{CpuMillicores: 250}, Limits: &ateletpb.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30}},
 	}}
 
 	for _, tc := range tests {

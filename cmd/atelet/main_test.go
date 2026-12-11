@@ -274,6 +274,22 @@ func TestPrepareOCIBundlesFillsContainerSpec(t *testing.T) {
 	}
 }
 
+// The worker books an actor by its requests, so they ride along with the
+// limits.
+func TestToAteworkerResources(t *testing.T) {
+	got := toAteworkerResources(&ateletpb.ResourceRequirements{
+		Limits:   &ateletpb.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30},
+		Requests: &ateletpb.Resources{CpuMillicores: 250, MemoryBytes: 256 << 20},
+	})
+	want := &ateworkerpb.ResourceRequirements{
+		Limits:   &ateworkerpb.Resources{CpuMillicores: 1000, MemoryBytes: 1 << 30},
+		Requests: &ateworkerpb.Resources{CpuMillicores: 250, MemoryBytes: 256 << 20},
+	}
+	if diff := cmp.Diff(want, got, protocmp.Transform()); diff != "" {
+		t.Errorf("toAteworkerResources() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 // TestPrepareOCIBundlesResolvesUsers pins that a container runs as its image's
 // USER, resolved against the image's own passwd and group files; a USER the
 // image cannot resolve fails the run.

@@ -2375,6 +2375,9 @@ func toAteworkerResources(r *ateletpb.ResourceRequirements) *ateworkerpb.Resourc
 	if l := r.GetLimits(); l != nil {
 		out.Limits = &ateworkerpb.Resources{CpuMillicores: l.GetCpuMillicores(), MemoryBytes: l.GetMemoryBytes()}
 	}
+	if q := r.GetRequests(); q != nil {
+		out.Requests = &ateworkerpb.Resources{CpuMillicores: q.GetCpuMillicores(), MemoryBytes: q.GetMemoryBytes()}
+	}
 	return out
 }
 

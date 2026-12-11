@@ -16,6 +16,7 @@
 package scheduling
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -64,6 +65,10 @@ type Constraints struct {
 	// Limits are the actor's declared resource limits, in the units a Worker
 	// reports its capacity in, so the two subtract.
 	Limits *ateapi.Resources
+
+	// Requests are the actor's declared resource requests, in the same units.
+	// A resource with no request books its limit.
+	Requests *ateapi.Resources
 }
 
 // ErrNoCapacity is returned by Schedule when no worker that meets the
@@ -272,24 +277,32 @@ func (s *scheduler) HasRoom(worker *ateapi.Worker, constraints Constraints) bool
 	return ok
 }
 
-// Booking is what an actor takes from the worker's capacity: its limits plus
-// the overhead of the worker runtime it would run under there. It reports
-// false when that doesn't fit in an int64, and the actor doesn't fit on the worker.
+// Booking is what an actor takes from the worker's capacity: its requests,
+// or its limits where it has none, plus the overhead of the worker runtime it
+// would run under there. It reports false when that doesn't fit in an int64,
+// and the actor doesn't fit on the worker.
 func Booking(worker *ateapi.Worker, constraints Constraints) (*ateapi.Resources, bool) {
+	booked := constraints.Limits
+	if r := constraints.Requests; r != nil {
+		booked = &ateapi.Resources{
+			CpuMillicores: cmp.Or(r.GetCpuMillicores(), booked.GetCpuMillicores()),
+			MemoryBytes:   cmp.Or(r.GetMemoryBytes(), booked.GetMemoryBytes()),
+		}
+	}
 	overhead := constraints.SnapshotRuntime.WorkerRuntimeFor(worker.GetStatus()).GetActorOverhead()
 	if overhead == nil {
-		return constraints.Limits, true
+		return booked, true
 	}
-	limit := constraints.Limits.GetMemoryBytes()
-	scaled, ok := perGiB(limit, overhead.GetMemoryBytesPerGib())
+	request := booked.GetMemoryBytes()
+	scaled, ok := perGiB(request, overhead.GetMemoryBytesPerGib())
 	if !ok {
 		return nil, false
 	}
-	memory, ok := sum(limit, overhead.GetMemoryBytes(), scaled)
+	memory, ok := sum(request, overhead.GetMemoryBytes(), scaled)
 	if !ok {
 		return nil, false
 	}
-	return &ateapi.Resources{CpuMillicores: constraints.Limits.GetCpuMillicores(), MemoryBytes: memory}, true
+	return &ateapi.Resources{CpuMillicores: booked.GetCpuMillicores(), MemoryBytes: memory}, true
 }
 
 // perGiB scales rate bytes per GiB to n bytes, and reports false on overflow.

@@ -81,15 +81,24 @@ func ValidateCustom_CreateActorTemplateRequest_ActorTemplate(_ context.Context, 
 	return errs
 }
 
-// ValidateCustom_ActorTemplate_Resources requires both a cpu and a memory
-// limit, which the scheduler books against worker capacity.
+// ValidateCustom_ActorTemplate_Resources requires a cpu and a memory request
+// or limit, which the scheduler books against worker capacity, and keeps each
+// request at most its limit.
 func ValidateCustom_ActorTemplate_Resources(_ context.Context, _ operation.Operation, fldPath *field.Path, value, _ *ateapi.ResourceRequirements) field.ErrorList {
 	var errs field.ErrorList
-	if value.GetLimits().GetCpuMillicores() == 0 {
-		errs = append(errs, field.Required(fldPath.Child("limits", "cpu_millicores"), ""))
-	}
-	if value.GetLimits().GetMemoryBytes() == 0 {
-		errs = append(errs, field.Required(fldPath.Child("limits", "memory_bytes"), ""))
+	for _, r := range []struct {
+		name           string
+		request, limit int64
+	}{
+		{"cpu_millicores", value.GetRequests().GetCpuMillicores(), value.GetLimits().GetCpuMillicores()},
+		{"memory_bytes", value.GetRequests().GetMemoryBytes(), value.GetLimits().GetMemoryBytes()},
+	} {
+		switch {
+		case r.request == 0 && r.limit == 0:
+			errs = append(errs, field.Required(fldPath.Child("limits", r.name), "a request or a limit is required"))
+		case r.request != 0 && r.limit != 0 && r.request > r.limit:
+			errs = append(errs, field.Invalid(fldPath.Child("requests", r.name), r.request, "must be at most the limit"))
+		}
 	}
 	return errs
 }

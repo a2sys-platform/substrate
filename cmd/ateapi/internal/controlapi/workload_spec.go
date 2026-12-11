@@ -21,15 +21,19 @@ import (
 	"go.ate.dev/substrate/internal/proto/ateletpb"
 )
 
-// toAteletResources copies declared limits into atelet's form. Returns nil
-// when no limits are declared, so the OCI spec stays untouched for templates
-// that do not use them.
+// toAteletResources copies declared requests and limits into atelet's form.
+// Returns nil when neither is declared, so the OCI spec stays untouched for
+// templates that do not use them.
 func toAteletResources(r *ateapi.ResourceRequirements) *ateletpb.ResourceRequirements {
-	l := r.GetLimits()
-	if l.GetMemoryBytes() == 0 && l.GetCpuMillicores() == 0 {
+	l, q := r.GetLimits(), r.GetRequests()
+	if l.GetMemoryBytes() == 0 && l.GetCpuMillicores() == 0 && q.GetMemoryBytes() == 0 && q.GetCpuMillicores() == 0 {
 		return nil
 	}
-	return &ateletpb.ResourceRequirements{Limits: &ateletpb.Resources{CpuMillicores: l.GetCpuMillicores(), MemoryBytes: l.GetMemoryBytes()}}
+	out := &ateletpb.ResourceRequirements{Limits: &ateletpb.Resources{CpuMillicores: l.GetCpuMillicores(), MemoryBytes: l.GetMemoryBytes()}}
+	if q != nil {
+		out.Requests = &ateletpb.Resources{CpuMillicores: q.GetCpuMillicores(), MemoryBytes: q.GetMemoryBytes()}
+	}
+	return out
 }
 
 // workloadSpecFromActorTemplate builds a WorkloadSpec from the template;
