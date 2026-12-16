@@ -15,10 +15,8 @@
 package ocispec
 
 import (
-	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"go.ate.dev/substrate/internal/proto/ateworkerpb"
@@ -83,13 +81,13 @@ func ShapeGVisor(spec *specs.Spec, o GVisorOptions) {
 			return opt == "strictatime"
 		})
 	}
-	// runsc's tmpfs defaults to half of the node's memory. Cap /tmp at half the
-	// actor's memory limit, matching the guest kernel's default on microVM.
-	// runsc requires unchanged mount options across MEMORY restores.
-	if mem := o.Size.MemoryBytes; mem > 0 {
-		if i := slices.IndexFunc(spec.Mounts, func(m specs.Mount) bool { return m.Destination == "/tmp" && m.Type == "tmpfs" }); i >= 0 {
-			opts := slices.DeleteFunc(spec.Mounts[i].Options, func(opt string) bool { return strings.HasPrefix(opt, "size=") })
-			spec.Mounts[i].Options = append(opts, fmt.Sprintf("size=%d", max(mem/2, 1)))
+	// /tmp stays on the container's root filesystem, as with containerd. The
+	// entry must stay in the spec: without one, runsc mounts its own tmpfs on an
+	// empty or missing /tmp (mountTmp in runsc/boot/vfs.go). runsc skips a mount
+	// whose type it does not know.
+	for i, m := range spec.Mounts {
+		if m.Destination == "/tmp" && m.Type == "tmpfs" {
+			spec.Mounts[i] = specs.Mount{Destination: "/tmp", Type: "rootfs", Source: "rootfs"}
 		}
 	}
 

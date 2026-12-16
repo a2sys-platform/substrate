@@ -59,7 +59,7 @@ func TestGVisorCgroupLeafMatchesTheShapedPath(t *testing.T) {
 
 // runsc replaces /dev and /dev/pts with its own mounts and ignores mqueue
 // mounts and the strictatime option, so ShapeGVisor drops them. nodev stays.
-// /tmp is capped at half the memory limit when tmpfs.
+// /tmp gets an entry runsc skips, so it stays on the root filesystem.
 func TestShapeGVisor_SystemMounts(t *testing.T) {
 	const durableDir = "/node/actors/a/durable-dir"
 	for _, tc := range []struct {
@@ -76,21 +76,7 @@ func TestShapeGVisor_SystemMounts(t *testing.T) {
 				{Destination: "/proc", Type: "proc", Source: "proc", Options: []string{"nosuid", "noexec", "nodev"}},
 				{Destination: "/dev/shm", Type: "tmpfs", Source: "shm", Options: []string{"nosuid", "noexec", "nodev", "mode=1777", "size=65536k"}},
 				{Destination: "/sys", Type: "sysfs", Source: "sysfs", Options: []string{"nosuid", "noexec", "nodev", "ro"}},
-				{Destination: "/tmp", Type: "tmpfs", Source: "tmpfs", Options: []string{"nosuid", "nodev", "mode=1777", "size=268435456"}},
-			},
-		},
-		{
-			name:   "minimum positive memory limit",
-			memory: 1,
-			wantEach: []specs.Mount{
-				{Destination: "/tmp", Type: "tmpfs", Source: "tmpfs", Options: []string{"nosuid", "nodev", "mode=1777", "size=1"}},
-			},
-		},
-		{
-			name:   "no memory limit",
-			memory: 0,
-			wantEach: []specs.Mount{
-				{Destination: "/tmp", Type: "tmpfs", Source: "tmpfs", Options: []string{"nosuid", "nodev", "mode=1777"}},
+				{Destination: "/tmp", Type: "rootfs", Source: "rootfs"},
 			},
 		},
 		{

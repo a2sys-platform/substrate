@@ -96,11 +96,9 @@ func TestShapers_PreserveEveryVolumeMount(t *testing.T) {
 					t.Errorf("mount %q has no source after shaping", dest)
 				}
 			}
-			// Both runtimes keep the tmpfs mounts at /dev/shm and /tmp.
-			for _, dest := range []string{"/dev/shm", "/tmp"} {
-				if m := mountFor(t, spec, dest); m.Type != "tmpfs" {
-					t.Errorf("%s type = %q after shaping, want tmpfs", dest, m.Type)
-				}
+			// Both runtimes keep the tmpfs mount at /dev/shm.
+			if m := mountFor(t, spec, "/dev/shm"); m.Type != "tmpfs" {
+				t.Errorf("/dev/shm type = %q after shaping, want tmpfs", m.Type)
 			}
 			// Neither mounts anything at /run, so the image's /run shows through.
 			if slices.ContainsFunc(spec.Mounts, func(m specs.Mount) bool { return m.Destination == "/run" }) {
