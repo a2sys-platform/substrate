@@ -1169,6 +1169,9 @@ data:
         typed_extension_protocol_options:
           envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
             "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+            # A pool per actor connection is not closed with that connection, and no
+            # other connection can reuse it. Envoy's default keeps it for an hour.
+            common_http_protocol_options: { idle_timeout: 5s }
             use_downstream_protocol_config:
               http_protocol_options: {}
               http2_protocol_options: {}
