@@ -1050,6 +1050,9 @@ data:
       # the decrypted request, not the CONNECT authority, on the port the actor
       # dialed.
       - name: egress_forward_proxy
+        # Google Cloud stops tracking a connection that carries nothing for 10 minutes
+        # and then drops what the origin sends. A model call can be silent for longer.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # Fits 1000 destinations x 32 worker threads x 2 requests at once per
@@ -1097,6 +1100,8 @@ data:
                   filename: /etc/ssl/certs/ca-certificates.crt
 
       - name: egress_forward_proxy_grpc
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         cluster_type:
@@ -1134,6 +1139,8 @@ data:
         # Never hand one actor connection a pooled origin connection that another
         # one left behind: the origin may be closing it, and the actor gets a 503.
         connection_pool_per_downstream_connection: true
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # Sized like egress_forward_proxy, for the same reason.
@@ -1171,6 +1178,8 @@ data:
       # TLS) and no HTTP options. Only egress_passthrough may dial it; nothing
       # else authorizes a raw dial by name.
       - name: egress_forward_proxy_passthrough
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         cluster_type:
