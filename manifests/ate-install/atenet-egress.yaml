@@ -115,7 +115,9 @@ data:
               "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
               require_client_certificate: true
               common_tls_context:
-                alpn_protocols: ["h2", "http/1.1"]
+                # HTTP/1.1 only: with HTTP/2, Envoy resets the CONNECT stream when the
+                # origin closes first and drops what the actor has not read yet (#4519).
+                alpn_protocols: ["http/1.1"]
                 # Gateway server identity (servicedns signer), via filesystem
                 # SDS: watched_directory only works on SDS-delivered secrets,
                 # so an inline cert would never pick up kubelet's rotation.
@@ -141,6 +143,12 @@ data:
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
               stat_prefix: egress_connect
+              # A streamed or slow model call can stay silent longer than the default 5
+              # minutes.
+              stream_idle_timeout: 3600s
+              # Keep the connection until the actor has read everything. The default
+              # gives up after 1 second without progress and drops the rest.
+              delayed_close_timeout: 0s
               common_http_protocol_options:
                 # Set low idle timeout for connections, as atunnel does close tunnels from deleted actors.
                 idle_timeout: 30s
@@ -183,7 +191,7 @@ data:
                       # with no per-destination visibility at all.
                       cluster: mitm_internal
                       # Set request timeout to disabled (0) as CONNECT is a long-running stream.
-                      # There will still be a stream_idle_timeout (5 minutes by default).
+                      # stream_idle_timeout above still bounds a silent tunnel.
                       timeout: 0s
                       upgrade_configs:
                       - upgrade_type: CONNECT
@@ -439,6 +447,8 @@ data:
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
               stat_prefix: mitm_http
+              # See egress_connect.
+              delayed_close_timeout: 0s
               # WebSocket is the only upgrade supported. The egress request
               # filter is the only gate: it refuses any other.
               upgrade_configs:
@@ -744,6 +754,8 @@ data:
             typed_config:
               "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
               stat_prefix: mitm_cleartext
+              # See egress_connect.
+              delayed_close_timeout: 0s
               # http_inspector steers HTTP/1.0 here; without this the codec
               # answers it 426 before any filter runs.
               http_protocol_options:
@@ -1352,6 +1364,9 @@ data:
       # It shares egress_dns_cache with egress_forward_proxy -- same name, same
       # config, so both legs resolve through one cache.
       - name: egress_forward_proxy_cleartext
+        # Never hand one actor connection a pooled origin connection that another
+        # one left behind: the origin may be closing it, and the actor gets a 503.
+        connection_pool_per_downstream_connection: true
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # TCP_NOTSENT_LOWAT, as on egress_forward_proxy.
