@@ -769,6 +769,16 @@ data:
                       - upgrade_type: websocket
                         enabled: false
                       timeout: 0s
+                      # An origin may close a kept connection just as the actor's next
+                      # request arrives. A client dialing it directly reconnects on its
+                      # own; behind this proxy it would see a 503. Resend once, and only
+                      # methods a proxy may repeat (RFC 9110, 9.2.2).
+                      retry_policy:
+                        retry_on: reset
+                        num_retries: 1
+                        retriable_request_headers:
+                        - { name: ":method", string_match: { exact: GET } }
+                        - { name: ":method", string_match: { exact: HEAD } }
               http_filters:
               # Every request on this chain is authorized against the actor's
               # EgressPolicy by the same sidecar; the actor comes from the filter
@@ -1133,6 +1143,8 @@ data:
             max_connections: 65536
             max_pending_requests: 65536
             max_requests: 65536
+            # Envoy's default allows 3 retries at a time across all actors.
+            max_retries: 65536
         cluster_type:
           name: envoy.clusters.dynamic_forward_proxy
           typed_config:
