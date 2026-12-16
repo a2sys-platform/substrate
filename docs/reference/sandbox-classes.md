@@ -49,7 +49,7 @@ See [Per-container limits](api-guide.md#per-container-limits) in the API Guide.
 
 ## System Mounts (`/dev/shm` and `/tmp`)
 
-Each container gets its own `tmpfs` at `/dev/shm` (`64 MiB`, mode `1777`, `noexec`) and `/tmp` (mode `1777`). `/tmp` holds at most half of `limits.memoryBytes` on `gvisor`, and half of usable guest RAM (`MemTotal`) on `microvm`. The `/tmp` mount hides any files the image has in `/tmp`. A volume at either path replaces the `tmpfs`. Files in these `tmpfs` mounts count against the actor's memory limit. They live outside the container's rootfs overlay, so `MEMORY` snapshots keep them and `ROOTFS` snapshots start with them empty.
+Each container gets its own `tmpfs` at `/dev/shm` (`64 MiB`, mode `1777`, `noexec`). On `gvisor`, `/tmp` is the image's own directory on the container's root filesystem, so the image's files there are visible, its files count against the disk, and both `MEMORY` and `ROOTFS` snapshots keep them. On `microvm`, `/tmp` is a `tmpfs` (mode `1777`) that holds at most half of usable guest RAM (`MemTotal`) and hides any files the image has in `/tmp`. A volume at either path replaces what is there. Files in a `tmpfs` mount count against the actor's memory limit. They live outside the container's rootfs overlay, so `MEMORY` snapshots keep them and `ROOTFS` snapshots start with them empty.
 
 Neither sandbox class mounts anything at `/run`. As with containerd, `/run` is part of the container's rootfs overlay, so the image's files there stay visible and `ROOTFS` snapshots keep them.
 
