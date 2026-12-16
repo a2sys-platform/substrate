@@ -1151,6 +1151,9 @@ data:
       # the decrypted request, not the CONNECT authority, on the port the actor
       # dialed.
       - name: egress_forward_proxy
+        # Google Cloud stops tracking a connection that carries nothing for 10 minutes
+        # and then drops what the origin sends. A model call can be silent for longer.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # TCP_NOTSENT_LOWAT: accept writes only while fewer than 16 KiB wait
@@ -1270,6 +1273,8 @@ data:
                         default_value: "client-cert/unset"
 
       - name: egress_forward_proxy_grpc
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # TCP_NOTSENT_LOWAT, as on egress_forward_proxy.
@@ -1319,6 +1324,8 @@ data:
       # The MITM leg's forward proxy for WebSocket handshakes. It is
       # egress_forward_proxy limited to HTTP/1.1, so ALPN cannot select h2.
       - name: egress_forward_proxy_websocket
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # At most 65536 WebSockets can be open through one gateway pod. Past
@@ -1377,6 +1384,8 @@ data:
         # Never hand one actor connection a pooled origin connection that another
         # one left behind: the origin may be closing it, and the actor gets a 503.
         connection_pool_per_downstream_connection: true
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # TCP_NOTSENT_LOWAT, as on egress_forward_proxy.
@@ -1422,6 +1431,8 @@ data:
       # TLS) and no HTTP options. Only egress_passthrough may dial it; nothing
       # else authorizes a raw dial by name.
       - name: egress_forward_proxy_passthrough
+        # See egress_forward_proxy.
+        upstream_connection_options: { tcp_keepalive: { keepalive_time: 60 } }
         lb_policy: CLUSTER_PROVIDED
         connect_timeout: 5s
         # TCP_NOTSENT_LOWAT, as on egress_forward_proxy.
