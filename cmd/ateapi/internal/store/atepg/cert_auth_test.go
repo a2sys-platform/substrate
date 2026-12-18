@@ -299,7 +299,7 @@ func TestBundledPostgresCertificateAuthentication(t *testing.T) {
 			pool *pgxpool.Pool
 			role string
 		}{
-			{persistence.pool, postgressetup.ReadWriteRole},
+			{persistence.pool.Pool, postgressetup.ReadWriteRole},
 			{persistence.ownerPool, postgressetup.OwnerRole},
 		} {
 			identity.pool.Reset()

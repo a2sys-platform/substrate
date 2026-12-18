@@ -57,7 +57,7 @@ func TestPingIgnoresSaturatedRequestPool(t *testing.T) {
 	p := connectForPing(t, "ping-saturated", func(cfg *ConnectConfig) { cfg.PoolMaxConns = 1 })
 	ctx := t.Context()
 
-	if p.probePool == p.pool {
+	if p.probePool == p.pool.Pool {
 		t.Fatal("probe pool is the request pool")
 	}
 	if got := p.probePool.Config().MaxConns; got != probePoolMaxConns {

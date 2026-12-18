@@ -55,12 +55,12 @@ func setupPostgresPersistence(t *testing.T) *Persistence {
 // always does.
 func setTestPolicyManager(t *testing.T, p *Persistence) {
 	t.Helper()
-	fgaServer, err := authz.NewOpenFGAServer(p.pool)
+	fgaServer, err := authz.NewOpenFGAServer(p.pool.Pool)
 	if err != nil {
 		t.Fatalf("NewOpenFGAServer failed: %v", err)
 	}
 	t.Cleanup(fgaServer.Close)
-	_, policyManager, err := authz.New(t.Context(), p.pool, fgaServer, nil, authz.SystemPrincipals{
+	_, policyManager, err := authz.New(t.Context(), p.pool.Pool, fgaServer, nil, authz.SystemPrincipals{
 		ControllerSPIFFEID:       installdefaults.ControllerSPIFFEID(installdefaults.SystemNamespace),
 		EgressGatewaySPIFFEIDs:   []string{installdefaults.EgressSPIFFEID(installdefaults.SystemNamespace)},
 		IngressRouterSPIFFEIDs:   []string{installdefaults.RouterSPIFFEID(installdefaults.SystemNamespace)},

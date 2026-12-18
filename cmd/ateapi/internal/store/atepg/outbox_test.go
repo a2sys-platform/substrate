@@ -48,13 +48,13 @@ func TestConnect_DedicatedWatchPool(t *testing.T) {
 	defer p.pool.Close()
 	defer p.Close()
 
-	if p.watchPool == p.pool {
+	if p.watchPool == p.pool.Pool {
 		t.Fatal("Connect did not create a dedicated watch pool")
 	}
 	if !p.ownsWatchPool {
 		t.Fatal("Connect must own the watch pool so Close releases it")
 	}
-	if p.ownerPool == p.pool || p.ownerPool == p.watchPool || !p.ownsOwnerPool {
+	if p.ownerPool == p.pool.Pool || p.ownerPool == p.watchPool || !p.ownsOwnerPool {
 		t.Fatal("Connect must own a dedicated owner pool")
 	}
 	if got := p.watchPool.Config().MaxConns; got != watchPoolMaxConns {
@@ -523,7 +523,7 @@ func TestOutboxMaintenance_ConcurrentPassesAreHarmless(t *testing.T) {
 	s := setupPostgresPersistence(t)
 	ctx := context.Background()
 
-	replica, err := NewPersistence(ctx, s.pool)
+	replica, err := NewPersistence(ctx, s.pool.Pool)
 	if err != nil {
 		t.Fatalf("second Persistence failed: %v", err)
 	}

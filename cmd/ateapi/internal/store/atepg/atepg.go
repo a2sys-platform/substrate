@@ -61,7 +61,7 @@ const (
 )
 
 type Persistence struct {
-	pool *pgxpool.Pool
+	pool retrySafePool
 	// watchPool serves WatchWorkers pollers and expired-lease cleanup.
 	// ownerPool applies migrations and maintains outbox partitions.
 	// probePool serves only Ping, so request traffic can never hold the
@@ -310,7 +310,7 @@ func newPersistence(ctx context.Context, pool, watchPool, ownerPool, probePool *
 	}
 	maintenanceCtx, stopMaintenance := context.WithCancel(context.Background())
 	p := &Persistence{
-		pool:                  pool,
+		pool:                  retrySafePool{pool},
 		watchPool:             watchPool,
 		ownerPool:             ownerPool,
 		probePool:             probePool,
@@ -365,7 +365,7 @@ func (p *Persistence) Ping(ctx context.Context) error {
 
 // Pool returns the underlying PostgreSQL connection pool.
 func (p *Persistence) Pool() *pgxpool.Pool {
-	return p.pool
+	return p.pool.Pool
 }
 
 // SetPolicyManager configures the authorization policy manager that writes

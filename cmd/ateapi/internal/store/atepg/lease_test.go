@@ -263,7 +263,7 @@ func TestAcquireLease_CanceledLeavesNoLease(t *testing.T) {
 	}
 	pid := conn.Conn().PgConn().PID()
 	conn.Release()
-	p := &Persistence{pool: pool, leaseTTL: defaultLeaseTTL}
+	p := &Persistence{pool: retrySafePool{pool}, leaseTTL: defaultLeaseTTL}
 
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO leases (key, token, expires_at) VALUES
