@@ -12,16 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# a2sys fork: every commit on an a2sys/<upstream tag> branch arrives by pull request and says
-# which upstream issue it works around and when it can be dropped, so the next rebase onto a new
-# upstream tag knows what to carry. Upstream's own workflows test the code on the same pull
-# request (pr-workflow) and, on demand, the upgrade from the version in production (upgrade-e2e
-# with `from` set to that commit).
+# a2sys fork: this repository is public, so changes are pushed straight onto an a2sys/<upstream tag>
+# branch with no issue or pull request here, and a commit message names no internal repository or
+# issue. Every commit says which upstream issue it works around and when it can be dropped, so the
+# next rebase onto a new upstream tag knows what to carry. Each push checks every commit since that
+# tag. upgrade-e2e tests the upgrade from the version in production on demand (`from` set to that
+# commit).
 name: a2sys-fork
 
 on:
-  pull_request:
-    branches: ['a2sys/**']
+  push:
+    branches: ['a2sys/v*']
 
 permissions:
   contents: read
@@ -34,13 +35,14 @@ jobs:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       with:
         fetch-depth: 0
-        ref: ${{ github.event.pull_request.head.sha }}
-    - name: Every commit has Upstream and Drop-when trailers
+    - name: Every commit since the upstream tag has Upstream and Drop-when trailers
       env:
-        BASE: ${{ github.event.pull_request.base.sha }}
+        BRANCH: ${{ github.ref_name }}
       run: |
+        tag="${BRANCH#a2sys/}"
+        git fetch --no-tags https://github.com/agent-substrate/substrate.git "refs/tags/$tag:refs/tags/$tag"
         missing=0
-        for c in $(git rev-list --no-merges "$BASE..HEAD"); do
+        for c in $(git rev-list --no-merges "$tag..HEAD"); do
           for key in Upstream Drop-when; do
             if [ -z "$(git log -1 --format="%(trailers:key=$key,valueonly)" "$c")" ]; then
               echo "::error::$(git log -1 --format='%h %s' "$c"): no $key trailer"
