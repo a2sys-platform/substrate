@@ -20,8 +20,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"io"
@@ -32,6 +34,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -41,6 +44,7 @@ import (
 	envoy_type "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
@@ -57,13 +61,16 @@ const injectionProviderName = "k8s"
 
 // fakeProvider is a stub CredentialProviderClient recording the last request.
 type fakeProvider struct {
-	resp *credprovider.FetchSecretResponse
-	err  error
-	got  *credprovider.FetchSecretRequest
+	resp    *credprovider.FetchSecretResponse
+	err     error
+	got     *credprovider.FetchSecretRequest
+	digests []string
 }
 
-func (f *fakeProvider) FetchSecret(_ context.Context, req *credprovider.FetchSecretRequest, _ ...grpc.CallOption) (*credprovider.FetchSecretResponse, error) {
+func (f *fakeProvider) FetchSecret(ctx context.Context, req *credprovider.FetchSecretRequest, _ ...grpc.CallOption) (*credprovider.FetchSecretResponse, error) {
 	f.got = req
+	md, _ := metadata.FromOutgoingContext(ctx)
+	f.digests = md.Get("ate-placeholder-sha256")
 	return f.resp, f.err
 }
 
@@ -87,6 +94,28 @@ func injectionHandlerFor(policy *ateapi.EgressPolicy, provider credprovider.Cred
 func withAuthorization(md *extproc.RequestMetadata) *extproc.RequestMetadata {
 	md.Headers["authorization"] = "Bearer placeholder"
 	return md
+}
+
+func TestInjectionPlaceholderDigest(t *testing.T) {
+	token := "ate-placeholder-" + strings.Repeat("ab", 32)
+	header := "Bearer " + token
+	provider := &fakeProvider{resp: bearerTokenResponse("secret")}
+	h := injectionHandlerFor(credentialInjectionPolicySample("api.example.com"), provider, injectionProviderName)
+	for _, value := range []string{header, token, header + "," + header, "Bearer real-token", header[:len(header)-1]} {
+		md := innerMetadata(extproc.EgressTLSMITMFilterChainName, "GET", "api.example.com", nil)
+		md.Headers["authorization"] = value
+		if _, err := h.HandleRequestHeaders(t.Context(), md); err != nil {
+			t.Fatal(err)
+		}
+		if value == header {
+			want := sha256.Sum256([]byte(header))
+			if len(provider.digests) != 1 || provider.digests[0] != hex.EncodeToString(want[:]) {
+				t.Fatalf("wrong placeholder digest: %v", provider.digests)
+			}
+		} else if len(provider.digests) != 0 {
+			t.Fatal("sent a digest for a non-placeholder header")
+		}
+	}
 }
 
 // Both HTTP and HTTPS resolve the credential using the actor's SPIFFE identity

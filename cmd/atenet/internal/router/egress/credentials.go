@@ -16,10 +16,13 @@ package egress
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +30,7 @@ import (
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	envoy_type "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"go.ate.dev/substrate/api/ateapi/v1"
@@ -94,6 +98,10 @@ func mapTokenExchangeError(err error) error {
 	}
 }
 
+// Only the explicit placeholder format opts in. Never send a digest of an
+// arbitrary Authorization header to a provider.
+var credentialPlaceholder = regexp.MustCompile(`^ate-placeholder-[0-9a-f]{64}$`)
+
 // applyEffects resolves a matched rule's credential injections and returns the
 // header mutations to add to the request, or an error that denies it. Only a
 // header the request carries is replaced (headers is keyed by lowercased
@@ -141,7 +149,13 @@ func (h *Handler) applyEffects(ctx context.Context, ref resources.ActorRef, dest
 				return nil, fmt.Errorf("exchanging a token for header %s: %w", inj.GetHeader(), err)
 			}
 		case inj.GetCredentialUri() != "":
-			secret, err = h.providerCredential(ctx, ref, dest, inj.GetCredentialUri())
+			fetchCtx := ctx
+			header := headers[strings.ToLower(inj.GetHeader())]
+			if token, ok := strings.CutPrefix(header, inj.GetPrefix()); ok && credentialPlaceholder.MatchString(token) {
+				digest := sha256.Sum256([]byte(header))
+				fetchCtx = metadata.AppendToOutgoingContext(ctx, "ate-placeholder-sha256", hex.EncodeToString(digest[:]))
+			}
+			secret, err = h.providerCredential(fetchCtx, ref, dest, inj.GetCredentialUri())
 			if err != nil {
 				return nil, fmt.Errorf("fetching credential %s for header %s: %w", inj.GetCredentialUri(), inj.GetHeader(), err)
 			}
