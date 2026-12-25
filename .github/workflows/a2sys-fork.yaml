@@ -51,3 +51,47 @@ jobs:
           done
         done
         exit "$missing"
+
+  # Only what this fork changed, and only checks that need no running service and give the same
+  # answer every time. The upstream suite (pr-workflow) covers a rebase onto a new upstream tag.
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version-file: go.mod
+    - name: Fetch the upstream tag
+      env:
+        BRANCH: ${{ github.ref_name }}
+      run: |
+        tag="${BRANCH#a2sys/}"
+        git fetch --no-tags https://github.com/agent-substrate/substrate.git "refs/tags/$tag:refs/tags/$tag"
+        echo "TAG=$tag" >> "$GITHUB_ENV"
+    - name: Every binary builds
+      run: go build ./cmd/...
+    - name: Changed Go files pass gofmt and vet
+      run: |
+        files="$(git diff --name-only --diff-filter=d "$TAG"..HEAD -- '*.go' ':!vendor')"
+        unformatted="$(xargs gofmt -l <<<"$files")"
+        echo "$unformatted"
+        test -z "$unformatted"
+        xargs -n1 dirname <<<"$files" | sort -u | sed 's|^|./|' | xargs go vet
+    # The names come from the diff, so a test arrives and leaves with its commit. The skipped test
+    # starts Postgres, and internal/e2e needs a cluster.
+    - name: Tests this fork added pass
+      run: |
+        tests="$(git diff "$TAG"..HEAD -- '*_test.go' ':!internal/e2e' | sed -nE 's/^\+func (Test[A-Za-z0-9_]+)\(.*/\1/p' | sort -u | paste -sd'|' -)"
+        packages="$(git diff --name-only --diff-filter=d "$TAG"..HEAD -- '*_test.go' ':!internal/e2e' | xargs -n1 dirname | sort -u | sed 's|^|./|')"
+        # shellcheck disable=SC2086 # one argument per package
+        go test -count=1 -run "^($tests)\$" -skip '^TestRetrySafePoolTerminatedConnection$' $packages
+
+  ingress-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+    - run: cargo test --locked --manifest-path cmd/dataplane/envoy/dynamic-modules/ingress-cache/Cargo.toml
