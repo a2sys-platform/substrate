@@ -743,10 +743,11 @@ func TestEgressResetStreamsClosesOpenTunnelsAndStaysActive(t *testing.T) {
 		t.Fatalf("tunnel did not carry data before the reset: %v", err)
 	}
 
-	egress.ResetStreams(testActorUID)
+	// Before the reset: net.Pipe refuses a deadline once the peer has closed.
 	if err := actor.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
+	egress.ResetStreams(testActorUID)
 	if _, err := actor.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 		t.Fatalf("read on the tunnel opened before the reset: %v, want EOF", err)
 	}
