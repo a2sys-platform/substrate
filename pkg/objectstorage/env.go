@@ -20,6 +20,8 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
@@ -40,11 +42,34 @@ func NewS3ClientFromEnv(ctx context.Context) (*s3.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading S3 config: %w", err)
 	}
-	return s3.NewFromConfig(cfg, func(o *s3.Options) {
-		if usePathStyle := os.Getenv("AWS_S3_USE_PATH_STYLE"); usePathStyle == "true" {
-			o.UsePathStyle = true
-		}
-	}), nil
+	return s3.NewFromConfig(cfg, s3OptionsFromEnv), nil
+}
+
+func s3OptionsFromEnv(o *s3.Options) {
+	if usePathStyle := os.Getenv("AWS_S3_USE_PATH_STYLE"); usePathStyle == "true" {
+		o.UsePathStyle = true
+	}
+}
+
+// NewS3ClientFactoryFromEnv reads the same environment as NewS3ClientFromEnv
+// once and returns a function that builds a client on the credentials it is
+// given, never on the environment's. The clients share one connection pool.
+func NewS3ClientFactoryFromEnv(ctx context.Context) (func(aws.CredentialsProvider) ObjectStorage, error) {
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("loading S3 config: %w", err)
+	}
+	// s3.New copies an unset or buildable HTTP client, which would give every
+	// client a connection pool of its own. The config sets one only with
+	// AWS_CA_BUNDLE.
+	buildable, ok := cfg.HTTPClient.(*awshttp.BuildableClient)
+	if !ok {
+		buildable = awshttp.NewBuildableClient()
+	}
+	cfg.HTTPClient = buildable.Freeze()
+	return func(creds aws.CredentialsProvider) ObjectStorage {
+		return NewS3Client(s3.NewFromConfig(cfg, s3OptionsFromEnv, func(o *s3.Options) { o.Credentials = creds }))
+	}, nil
 }
 
 // NewFromEnv builds the ObjectStorage for the backend UsesS3 selects.

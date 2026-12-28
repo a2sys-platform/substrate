@@ -587,8 +587,9 @@ func TestLoadStorageBackend(t *testing.T) {
 	}{
 		{name: "defaults to gcs", want: StorageBackendGCS},
 		{name: "kind defaults to s3", opts: Options{Kind: true}, want: StorageBackendS3},
-		{name: "s3 with a region", env: map[string]string{"STORAGE_BACKEND": "s3", "STORAGE_S3_REGION": "ap-northeast-2"}, want: StorageBackendS3},
-		{name: "s3 without a region", env: map[string]string{"STORAGE_BACKEND": "s3"}, wantErr: "STORAGE_S3_REGION"},
+		{name: "s3 with a region and a role", env: map[string]string{"STORAGE_BACKEND": "s3", "STORAGE_S3_REGION": "ap-northeast-2", "SNAPSHOT_TRANSFER_ROLE_ARN": "arn:aws:iam::111122223333:role/xfer"}, want: StorageBackendS3},
+		{name: "s3 without a region", env: map[string]string{"STORAGE_BACKEND": "s3", "SNAPSHOT_TRANSFER_ROLE_ARN": "arn:aws:iam::111122223333:role/xfer"}, wantErr: "STORAGE_S3_REGION"},
+		{name: "s3 without a role", env: map[string]string{"STORAGE_BACKEND": "s3", "STORAGE_S3_REGION": "ap-northeast-2"}, wantErr: "SNAPSHOT_TRANSFER_ROLE_ARN"},
 		{name: "gcs on kind", opts: Options{Kind: true}, env: map[string]string{"STORAGE_BACKEND": "gcs"}, wantErr: "rustfs"},
 		{name: "unknown backend", env: map[string]string{"STORAGE_BACKEND": "azure"}, wantErr: "gcs or s3"},
 	} {

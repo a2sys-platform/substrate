@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aws/smithy-go"
 	"github.com/klauspost/compress/zstd"
 	"go.opentelemetry.io/otel"
 )
@@ -54,14 +55,18 @@ type ServiceError struct {
 // carries, if any. Each backend decides what of its errors is safe to
 // describe; an error in err's chain from any other source with an
 // HTTPStatusCode() int method, as the S3 SDK's response errors have, is
-// described by its status alone.
+// described by its status, and by its code if it is also a smithy.APIError.
 func DescribeServiceError(err error) (ServiceError, bool) {
 	if desc, ok := describeGCSError(err); ok {
 		return desc, true
 	}
 	var withStatus interface{ HTTPStatusCode() int }
 	if errors.As(err, &withStatus) {
-		return ServiceError{HTTPStatus: withStatus.HTTPStatusCode()}, true
+		desc := ServiceError{HTTPStatus: withStatus.HTTPStatusCode()}
+		if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
+			desc.Code = apiErr.ErrorCode()
+		}
+		return desc, true
 	}
 	return ServiceError{}, false
 }

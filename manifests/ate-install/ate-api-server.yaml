@@ -109,9 +109,9 @@ spec:
         args:
         - control
         - --socket=/run/objectstore-plugin/control.sock
-        # The credential exchange. On GCS, node plugins trade an actor JWT for
-        # a token scoped to that actor's snapshots. On S3 it answers
-        # UNIMPLEMENTED and the node plugins never call it. It serves over TLS
+        # The credential exchange. Node plugins trade an actor JWT for
+        # a credential scoped to that actor's snapshots. On S3 without a transfer
+        # role, it answers UNIMPLEMENTED and is never called. It serves over TLS
         # on its own port with the pod's service DNS certificate, verifies
         # JWTs with the keys it fetches from the issuer through OIDC
         # discovery, and reaches ate-api-server over the loopback with the pod

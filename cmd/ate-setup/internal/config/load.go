@@ -241,6 +241,7 @@ func buildConfig(root string, env map[string]string, r *Resolved) (*Config, erro
 
 		StorageBackend:     r.String("storage.backend"),
 		S3Region:           r.String("storage.s3Region"),
+		S3TransferRoleARN:  r.String("storage.s3TransferRoleARN"),
 		BucketName:         r.String("storage.bucketName"),
 		SnapshotLocation:   r.String("storage.snapshotLocation"),
 		TransferGSAName:    r.String("storage.transferGSAName"),
@@ -405,8 +406,16 @@ func validateStorageBackend(cfg *Config, r *Resolved) error {
 			return &ConflictError{A: backend, B: kind, Why: "kind stores snapshots in its local rustfs through " + StorageBackendS3}
 		}
 	case StorageBackendS3:
-		if !cfg.Kind && cfg.S3Region == "" {
+		if cfg.Kind {
+			return nil
+		}
+		if cfg.S3Region == "" {
 			return r.Require("storage.s3Region")
+		}
+		// Without the role, transfers would run with atelet's own pod
+		// credentials, which would then need every actor's snapshots.
+		if cfg.S3TransferRoleARN == "" {
+			return r.Require("storage.s3TransferRoleARN")
 		}
 	default:
 		return &InvalidError{Value: backend, Want: StorageBackendGCS + " or " + StorageBackendS3}

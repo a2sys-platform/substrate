@@ -389,9 +389,9 @@ func TestSource_SharesTransportsAcrossActors(t *testing.T) {
 			t.Fatalf("transport %d settings = (MaxIdleConnsPerHost=%d, HTTP2=%+v)", i, tr.MaxIdleConnsPerHost, tr.HTTP2)
 		}
 	}
-	s := newPoolSource(&actorTokenExchange{expiry: now.Add(time.Hour)}, base)
+	s := newSource(&actorTokenExchange{expiry: now.Add(time.Hour)}, newTransportPool(base).newClient)
 	if base.HTTP2.SendPingTimeout != 0 {
-		t.Fatalf("newPoolSource mutated base.HTTP2.SendPingTimeout = %v", base.HTTP2.SendPingTimeout)
+		t.Fatalf("newTransportPool mutated base.HTTP2.SendPingTimeout = %v", base.HTTP2.SendPingTimeout)
 	}
 	s.now = func() time.Time { return now }
 	s.cache = lru.New(2)

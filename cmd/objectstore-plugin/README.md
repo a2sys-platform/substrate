@@ -25,8 +25,7 @@ twenty minutes remain. A client that leaves the cache is not closed, so an
 in-flight transfer finishes on the shared pool. A request GCS refuses with a
 cached token is retried once with a token the exchange re-derives, and a second
 refusal is `PERMISSION_DENIED`. A transfer without `actor_jwt` is
-`INVALID_ARGUMENT` on GCS. S3 ignores the field and transfers with the pod's
-own credentials.
+`INVALID_ARGUMENT`.
 
 The JWT is the one ate-api-server mints for atelet through
 `WorkerService.MintWorkerActorJwt`, with the audience named on the
@@ -79,6 +78,14 @@ SSE-KMS.
 
 Credentials are cached per actor while at least twenty minutes remain.
 
+`node` mode reads the same variable and then uses the exchange as it does on
+GCS: a client per actor over one shared connection pool, `INVALID_ARGUMENT` for
+a transfer without `actor_jwt`, and one retry with new credentials after S3
+refuses a request or reports the session expired. Its pod needs no access to the
+snapshot bucket. Sandbox assets on `s3://` still use the pod's own credentials.
+Without the variable, S3 ignores `actor_jwt` and transfers with the pod's own
+credentials. Both sidecars must agree on the variable.
+
 ## Packages
 
 Four packages behind the exchange know no storage provider and are what a
@@ -98,7 +105,7 @@ This binary's, GCS and S3:
 
 - `internal/objectstoreplugin`: the node, asset and control plugins behind the
   socket, and the `Credentials` seam a transfer gets its storage client from,
-  the pod's own on S3.
+  the pod's own on S3 without a transfer role.
 - `internal/proto/objectstoreexchangepb`: the private wire format between the
   node and control sidecars.
 - `internal/objectstoreplugin/exchange`: the handler, and the `Issuer` interface
@@ -113,14 +120,12 @@ This binary's, GCS and S3:
   actor, and the credential cache.
 - `internal/proto/clientsideboundarypb`: the Credential Access Boundary
   `gcsissuer` encrypts into each token, in Google's format.
-- `internal/objectstoreplugin/exchangeclient`: the node side on GCS, the
-  exchange call and the cache of tokens and storage clients per JWT. The
+- `internal/objectstoreplugin/exchangeclient`: the node side, the
+  exchange call and the cache of credentials and storage clients per JWT. The
   `Credentials` interface in `internal/objectstoreplugin` is its seam.
 - `cmd/objectstore-plugin`: the binary and its wiring.
 
-The S3 node plugin does not call the exchange yet: it ignores the JWT and
-transfers with the pod's own credentials. A
-provider other than these two brings its own binary, with its own exchange
+A provider other than these two brings its own binary, with its own exchange
 handler and proto shaped for its credential, its own issuer and storage
 client. In this repository it imports the four reusable packages. Outside it,
 it imports `pkg/objectstore/actorauthz`, which runs the same checks and returns

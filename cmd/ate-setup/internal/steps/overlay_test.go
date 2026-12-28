@@ -2315,7 +2315,8 @@ func TestObjectstorePluginsReadStorageConfig(t *testing.T) {
 // changes the checked-in settings.
 func TestStorageConfigBackend(t *testing.T) {
 	gcs := map[string]string{"ATE_STORAGE_BACKEND": "gcs"}
-	s3 := map[string]string{"ATE_STORAGE_BACKEND": "s3", "AWS_REGION": "ap-northeast-2"}
+	const role = "arn:aws:iam::111122223333:role/xfer"
+	s3 := map[string]string{"ATE_STORAGE_BACKEND": "s3", "AWS_REGION": "ap-northeast-2", "ATE_S3_TRANSFER_ROLE_ARN": role}
 	root := repoRoot(t)
 	for _, tc := range []struct {
 		name string
@@ -2323,7 +2324,7 @@ func TestStorageConfigBackend(t *testing.T) {
 		want map[string]string
 	}{
 		{"gcs", config.Config{StorageBackend: config.StorageBackendGCS}, gcs},
-		{"s3", config.Config{StorageBackend: config.StorageBackendS3, S3Region: "ap-northeast-2"}, s3},
+		{"s3", config.Config{StorageBackend: config.StorageBackendS3, S3Region: "ap-northeast-2", S3TransferRoleARN: role}, s3},
 		{"s3 on kind", config.Config{Kind: true, StorageBackend: config.StorageBackendS3},
 			storageSettings(t, &Env{Cfg: &config.Config{Root: root, Kind: true}})["ConfigMap/"+storageConfigMap]},
 	} {

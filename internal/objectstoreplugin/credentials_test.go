@@ -20,11 +20,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
+	"github.com/aws/smithy-go"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -217,6 +219,46 @@ func TestTransferFailsClosedOnASecondRefusal(t *testing.T) {
 	}
 	if forces := refuseAll.calls(); len(forces) != 2 {
 		t.Errorf("credential calls = %v, want two", forces)
+	}
+}
+
+// expiredError is S3's answer to a request signed with an expired session.
+type expiredError struct{ smithy.GenericAPIError }
+
+func (expiredError) HTTPStatusCode() int { return http.StatusBadRequest }
+
+// expiredObjects is a client whose session has expired.
+type expiredObjects struct{ objectstorage.ObjectStorage }
+
+func (expiredObjects) GetObject(context.Context, string, string) (io.ReadCloser, error) {
+	return nil, &expiredError{smithy.GenericAPIError{Code: "ExpiredToken"}}
+}
+
+func TestTransferReplacesAnExpiredS3Session(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, manifestFile)
+	backend := newMemObjects()
+	p := newCredsPlugin(t, &fakeCredentials{backend: backend}, root)
+	if _, err := p.UploadSnapshot(t.Context(), &objectstore.UploadSnapshotRequest{
+		SnapshotUri: testURI, ActorJwt: "jwt", LocalPath: root, Files: []string{manifestFile},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var forces []bool
+	p.creds = credentialsFunc(func(_ context.Context, _ string, force bool) (objectstorage.ObjectStorage, error) {
+		forces = append(forces, force)
+		if force {
+			return backend, nil
+		}
+		return expiredObjects{}, nil
+	})
+	if _, err := p.FetchSnapshot(t.Context(), &objectstore.FetchSnapshotRequest{
+		SnapshotUri: testURI, ActorJwt: "jwt", WritePath: root, Files: []string{manifestFile},
+	}); err != nil {
+		t.Fatalf("FetchSnapshot with an expired session: %v", err)
+	}
+	if !slices.Equal(forces, []bool{false, true}) {
+		t.Errorf("credential calls = %v, want one forced replacement", forces)
 	}
 }
 

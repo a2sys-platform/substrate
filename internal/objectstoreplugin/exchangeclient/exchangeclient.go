@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package exchangeclient is the GCS node plugin's side of the credential
+// Package exchangeclient is the node plugin's side of the credential
 // exchange. For each transfer it trades the actor JWT atelet handed it for a
-// GCS access token scoped to that actor's snapshot prefixes, caches the token
-// and the storage client built with it under that JWT, and hands the client
-// to the transfer. It is this binary's: a provider's own plugin brings its
+// storage credential scoped to that actor's snapshot prefixes, caches it and
+// the storage client built with it under that JWT, and hands the client to the
+// transfer. It is this binary's: a provider's own plugin brings its
 // own.
 package exchangeclient
 
@@ -33,13 +33,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"golang.org/x/oauth2"
 	"google.golang.org/api/option"
 	htransport "google.golang.org/api/transport/http"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
+	grpccredentials "google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"k8s.io/utils/lru"
@@ -70,12 +72,11 @@ type Config struct {
 	ServerName string
 }
 
-// Source implements objectstoreplugin.Credentials for GCS.
+// Source implements objectstoreplugin.Credentials.
 type Source struct {
-	exchange exchangepb.CredentialExchangeClient
-	conn     io.Closer
-	// newClient builds the storage client a token is used through.
-	newClient func(ctx context.Context, tok credential.Token) (objectstorage.ObjectStorage, error)
+	exchange  exchangepb.CredentialExchangeClient
+	conn      io.Closer
+	newClient newClientFunc
 	now       func() time.Time
 	// cache maps an actor JWT to its entry: the token the exchange returned
 	// for that JWT and the storage client built with the token. Nothing
@@ -91,8 +92,37 @@ type entry struct {
 	client objectstorage.ObjectStorage
 }
 
-// New dials the exchange over TLS. Nothing is sent until the first transfer.
+// New dials the exchange over TLS and builds GCS clients on the tokens it
+// returns. Nothing is sent until the first transfer.
 func New(cfg Config) (*Source, error) {
+	return dial(cfg, newTransportPool(defaultBaseTransport()).newClient)
+}
+
+// NewS3 is New for S3. Its clients take their settings from the environment, as
+// objectstorage.NewS3ClientFromEnv does, and their credentials only from the
+// exchange.
+func NewS3(ctx context.Context, cfg Config) (*Source, error) {
+	build, err := objectstorage.NewS3ClientFactoryFromEnv(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("exchangeclient: %w", err)
+	}
+	return dial(cfg, s3Client(build))
+}
+
+// s3Client builds a client that signs with tok's S3 keys alone.
+func s3Client(build func(aws.CredentialsProvider) objectstorage.ObjectStorage) newClientFunc {
+	return func(_ context.Context, tok credential.Token) (objectstorage.ObjectStorage, error) {
+		if tok.S3 == nil {
+			return nil, errors.New("the exchange returned no S3 credentials")
+		}
+		return build(credentials.NewStaticCredentialsProvider(tok.S3.AccessKeyID, tok.S3.SecretAccessKey, tok.S3.SessionToken)), nil
+	}
+}
+
+// newClientFunc builds the storage client a credential is used through.
+type newClientFunc func(ctx context.Context, tok credential.Token) (objectstorage.ObjectStorage, error)
+
+func dial(cfg Config, newClient newClientFunc) (*Source, error) {
 	if cfg.Address == "" {
 		return nil, errors.New("exchangeclient: Address is required")
 	}
@@ -112,7 +142,7 @@ func New(cfg Config) (*Source, error) {
 	if _, err := loadRootCAs(); err != nil {
 		return nil, fmt.Errorf("exchangeclient: while loading the exchange CA bundle: %w", err)
 	}
-	creds := credentials.NewTLS(&tls.Config{
+	creds := grpccredentials.NewTLS(&tls.Config{
 		MinVersion: tls.VersionTLS13,
 		ServerName: serverName,
 		// RootCAs is frozen once the config is in use, so the exchange's
@@ -144,7 +174,7 @@ func New(cfg Config) (*Source, error) {
 	if err != nil {
 		return nil, fmt.Errorf("exchangeclient: while creating the exchange client: %w", err)
 	}
-	s := newPoolSource(exchangepb.NewCredentialExchangeClient(conn), defaultBaseTransport())
+	s := newSource(exchangepb.NewCredentialExchangeClient(conn), newClient)
 	s.conn = conn
 	return s, nil
 }
@@ -167,12 +197,8 @@ func defaultBaseTransport() *http.Transport {
 	}
 }
 
-func newSource(exchange exchangepb.CredentialExchangeClient, newClient func(context.Context, credential.Token) (objectstorage.ObjectStorage, error)) *Source {
+func newSource(exchange exchangepb.CredentialExchangeClient, newClient newClientFunc) *Source {
 	return &Source{exchange: exchange, newClient: newClient, now: time.Now, cache: lru.New(defaultCacheSize)}
-}
-
-func newPoolSource(exchange exchangepb.CredentialExchangeClient, base *http.Transport) *Source {
-	return newSource(exchange, newTransportPool(base).newClient)
 }
 
 // transportPool spreads GCS requests round-robin across a fixed set of
@@ -230,14 +256,14 @@ func (s *Source) Close() error {
 // Client returns a storage client scoped to the actor actorJWT names: the
 // cached one for that JWT while its token has at least
 // credential.MinServeLifetime left, otherwise one built on a fresh exchange,
-// which replaces the cached one. force skips the cache, after GCS refused a
+// which replaces the cached one. force skips the cache, after storage refused a
 // request made with the cached token, and asks the exchange to skip its own.
 // A refused or nearly expired entry is dropped before the exchange, so it is
 // not served again if the exchange fails or returns a token too short to
 // keep. An exchange error reaches the caller unchanged.
 func (s *Source) Client(ctx context.Context, actorJWT string, force bool) (objectstorage.ObjectStorage, error) {
 	if actorJWT == "" {
-		return nil, status.Error(codes.InvalidArgument, "actor_jwt is required on GCS")
+		return nil, status.Error(codes.InvalidArgument, "actor_jwt is required")
 	}
 	if !force {
 		if v, ok := s.cache.Get(actorJWT); ok {
@@ -252,8 +278,11 @@ func (s *Source) Client(ctx context.Context, actorJWT string, force bool) (objec
 		return nil, err
 	}
 	tok := credential.Token{AccessToken: resp.GetAccessToken(), Expiry: expiry(resp.GetExpireTime())}
-	if tok.AccessToken == "" {
-		return nil, status.Error(codes.Internal, "the exchange returned no access token")
+	if keys := resp.GetS3Credentials(); keys != nil {
+		tok.S3 = &credential.S3Keys{AccessKeyID: keys.GetAccessKeyId(), SecretAccessKey: keys.GetSecretAccessKey(), SessionToken: keys.GetSessionToken()}
+	}
+	if tok.AccessToken == "" && tok.S3 == nil {
+		return nil, status.Error(codes.Internal, "the exchange returned no credential")
 	}
 	client, err := s.newClient(ctx, tok)
 	if err != nil {
