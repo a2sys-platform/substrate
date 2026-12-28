@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // Package exchange serves this plugin's credential exchange. The node plugin
-// presents the worker-for-actor JWT atelet gave it and gets back a GCS access
-// token scoped to that actor's snapshot prefixes. The handler gets the actor's
+// presents the worker-for-actor JWT atelet gave it and gets back a storage
+// credential scoped to that actor's snapshot prefixes. The handler gets the actor's
 // grants from an Authorizer, which actorauthz implements, and hands them to an
 // Issuer. actorauthz is provider-neutral and is what another provider's
 // exchange reuses. This package and its proto are not: they are shaped for
@@ -46,7 +46,7 @@ const DefaultPort = 8445
 // carrying a gRPC status code other than Unavailable is passed to the caller
 // unchanged, for failures the same request would hit again, and one wrapping
 // the context's error keeps the caller's code. Any other error is reported as
-// Unavailable. The GCS issuer is gcsissuer.
+// Unavailable. The GCS issuer is gcsissuer and the S3 one is s3issuer.
 type Issuer interface {
 	Issue(ctx context.Context, actorUID string, grants []actorscope.Grant, force bool) (credential.Token, error)
 }
@@ -81,7 +81,15 @@ func (s *Server) ExchangeActorJwt(ctx context.Context, req *exchangepb.ExchangeA
 	if err != nil {
 		return nil, status.Errorf(issueCode(err), "while issuing the credential: %v", err)
 	}
-	return &exchangepb.ExchangeActorJwtResponse{AccessToken: tok.AccessToken, ExpireTime: timestamppb.New(tok.Expiry)}, nil
+	resp := &exchangepb.ExchangeActorJwtResponse{AccessToken: tok.AccessToken, ExpireTime: timestamppb.New(tok.Expiry)}
+	if tok.S3 != nil {
+		resp.S3Credentials = &exchangepb.S3Credentials{
+			AccessKeyId:     tok.S3.AccessKeyID,
+			SecretAccessKey: tok.S3.SecretAccessKey,
+			SessionToken:    tok.S3.SessionToken,
+		}
+	}
+	return resp, nil
 }
 
 // issueCode is the code the caller sees for an issuer error. A context error

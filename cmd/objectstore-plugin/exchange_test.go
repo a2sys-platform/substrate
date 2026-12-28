@@ -29,7 +29,7 @@ import (
 )
 
 func TestNewExchangeService(t *testing.T) {
-	t.Run("S3 answers unimplemented", func(t *testing.T) {
+	t.Run("S3 without a transfer role answers unimplemented", func(t *testing.T) {
 		t.Setenv("ATE_STORAGE_BACKEND", "s3")
 		svc, release, err := newExchangeService(t.Context(), exchangeConfig{})
 		if err != nil {
@@ -60,6 +60,21 @@ func TestNewExchangeService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("S3 with a transfer role needs the issuer", func(t *testing.T) {
+		t.Setenv("ATE_STORAGE_BACKEND", "s3")
+		t.Setenv(s3TransferRoleEnv, "arn:aws:iam::111122223333:role/snapshot-transfer")
+		if _, _, err := newExchangeService(t.Context(), exchangeConfig{}); err == nil || !strings.Contains(err.Error(), "--actor-jwt-issuer") {
+			t.Fatalf("err = %v, want it to name --actor-jwt-issuer", err)
+		}
+	})
+	t.Run("S3 with a transfer role needs a trusted issuer certificate and no transfer account", func(t *testing.T) {
+		t.Setenv("ATE_STORAGE_BACKEND", "s3")
+		t.Setenv(s3TransferRoleEnv, "arn:aws:iam::111122223333:role/snapshot-transfer")
+		_, _, err := newExchangeService(t.Context(), exchangeConfig{issuer: tlsIssuer.URL, issuerCAFile: otherCA})
+		if err == nil || !strings.Contains(err.Error(), otherCA) {
+			t.Fatalf("err = %v, want it to name %s", err, otherCA)
+		}
+	})
 	for _, tc := range []struct {
 		name string
 		cfg  exchangeConfig

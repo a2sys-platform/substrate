@@ -45,6 +45,42 @@ and logs a warning. If the issuer's certificate does not verify at start, the
 sidecar exits. Any other error at start is logged, and the sidecar serves and
 fetches again on the next exchange.
 
+## Per-actor snapshot credentials on S3
+
+On S3, `control` mode serves the same exchange when `ATE_S3_TRANSFER_ROLE_ARN`
+names an IAM role. Per actor, the sidecar's own AWS identity assumes that role
+through STS and returns the temporary credentials in `s3_credentials`. Without
+the variable, the exchange answers `UNIMPLEMENTED`.
+
+Each session carries an inline session policy built from the actor's grants:
+read and write on its own prefix, read on the prefix of the tag it was created
+from, and listing under both. STS intersects it with the role's policy, so the
+credentials never reach past either. An actor whose policy is longer than the
+2048 characters STS accepts, or packs too large with the session tags, fails
+with `INTERNAL`.
+
+Each session also carries tags, which the role's policies can use to bound it a
+second time:
+
+| Tag | Value |
+| --- | --- |
+| `ate-atespace` | the actor's atespace |
+| `ate-actor` | the actor's UID |
+| `ate-source-atespace` | the atespace of the tag it was created from, while it reads that tag |
+| `ate-source-tag` | the UID of that tag |
+
+The role session name is the actor's UID, which CloudTrail records with every
+request. The sidecar's identity needs `sts:AssumeRole` and `sts:TagSession` on
+the role, and the role's trust policy has to allow both. The sidecar asks for one
+hour, the longest AWS allows when the caller is itself a role, so the role's
+maximum session duration must be at least that. The bucket ARNs are in the `aws`
+partition. The session policy grants no KMS action, so the bucket cannot use
+SSE-KMS.
+
+Credentials are cached per actor while at least twenty minutes remain.
+
+## Packages
+
 Four packages behind the exchange know no storage provider and are what a
 provider's own plugin binary reuses. The rest is this binary's.
 
@@ -72,6 +108,9 @@ This binary's, GCS and S3:
 - `internal/objectstoreplugin/gcsissuer`: the GCS `Issuer`, one STS exchange
   per source token, local minting, an STS exchange per actor for a boundary
   too large to mint locally, and the token cache.
+- `internal/objectstoreplugin/s3policy`: grants to an inline session policy.
+- `internal/objectstoreplugin/s3issuer`: the S3 `Issuer`, one STS session per
+  actor, and the credential cache.
 - `internal/proto/clientsideboundarypb`: the Credential Access Boundary
   `gcsissuer` encrypts into each token, in Google's format.
 - `internal/objectstoreplugin/exchangeclient`: the node side on GCS, the
@@ -79,8 +118,8 @@ This binary's, GCS and S3:
   `Credentials` interface in `internal/objectstoreplugin` is its seam.
 - `cmd/objectstore-plugin`: the binary and its wiring.
 
-S3 has no issuer: its node plugin ignores the JWT and transfers with the
-pod's own credentials, and the exchange answers `UNIMPLEMENTED` there. A
+The S3 node plugin does not call the exchange yet: it ignores the JWT and
+transfers with the pod's own credentials. A
 provider other than these two brings its own binary, with its own exchange
 handler and proto shaped for its credential, its own issuer and storage
 client. In this repository it imports the four reusable packages. Outside it,

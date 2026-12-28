@@ -184,7 +184,7 @@ func (i *Issuer) Issue(ctx context.Context, actorUID string, grants []actorscope
 	}
 	if !force {
 		if v, ok := i.cache.Get(actorUID); ok {
-			if e := v.(entry); covers(e.grants, grants) && e.token.Expiry.Sub(i.now()) >= minServeLifetime {
+			if e := v.(entry); actorscope.Covers(e.grants, grants) && e.token.Expiry.Sub(i.now()) >= minServeLifetime {
 				return e.token, nil
 			}
 		}
@@ -197,21 +197,6 @@ func (i *Issuer) Issue(ctx context.Context, actorUID string, grants []actorscope
 		i.cache.Add(actorUID, entry{token: tok, grants: slices.Clone(grants)})
 	}
 	return tok, nil
-}
-
-// covers reports whether a token minted with the cached grants can serve a
-// request for the requested grants: each requested prefix must appear in the
-// cached grants with the same or higher access. Prefixes are compared as
-// written, since both sides build them with the same helper.
-func covers(cached, requested []actorscope.Grant) bool {
-	for _, r := range requested {
-		if !slices.ContainsFunc(cached, func(c actorscope.Grant) bool {
-			return c.Prefix == r.Prefix && c.Access >= r.Access
-		}) {
-			return false
-		}
-	}
-	return true
 }
 
 func (i *Issuer) mint(ctx context.Context, grants []actorscope.Grant) (credential.Token, error) {

@@ -96,10 +96,12 @@ func (x *ExchangeActorJwtRequest) GetForce() bool {
 
 type ExchangeActorJwtResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The GCS OAuth access token.
+	// The GCS OAuth access token. Empty on S3.
 	AccessToken string `protobuf:"bytes,1,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
 	// When the credential expires.
-	ExpireTime    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	ExpireTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expire_time,json=expireTime,proto3" json:"expire_time,omitempty"`
+	// The S3 credentials. Unset on GCS.
+	S3Credentials *S3Credentials `protobuf:"bytes,3,opt,name=s3_credentials,json=s3Credentials,proto3" json:"s3_credentials,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -148,6 +150,74 @@ func (x *ExchangeActorJwtResponse) GetExpireTime() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *ExchangeActorJwtResponse) GetS3Credentials() *S3Credentials {
+	if x != nil {
+		return x.S3Credentials
+	}
+	return nil
+}
+
+// S3Credentials are the temporary credentials of one STS session.
+type S3Credentials struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AccessKeyId     string                 `protobuf:"bytes,1,opt,name=access_key_id,json=accessKeyId,proto3" json:"access_key_id,omitempty"`
+	SecretAccessKey string                 `protobuf:"bytes,2,opt,name=secret_access_key,json=secretAccessKey,proto3" json:"secret_access_key,omitempty"`
+	SessionToken    string                 `protobuf:"bytes,3,opt,name=session_token,json=sessionToken,proto3" json:"session_token,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *S3Credentials) Reset() {
+	*x = S3Credentials{}
+	mi := &file_internal_proto_objectstoreexchangepb_exchange_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *S3Credentials) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*S3Credentials) ProtoMessage() {}
+
+func (x *S3Credentials) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_proto_objectstoreexchangepb_exchange_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use S3Credentials.ProtoReflect.Descriptor instead.
+func (*S3Credentials) Descriptor() ([]byte, []int) {
+	return file_internal_proto_objectstoreexchangepb_exchange_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *S3Credentials) GetAccessKeyId() string {
+	if x != nil {
+		return x.AccessKeyId
+	}
+	return ""
+}
+
+func (x *S3Credentials) GetSecretAccessKey() string {
+	if x != nil {
+		return x.SecretAccessKey
+	}
+	return ""
+}
+
+func (x *S3Credentials) GetSessionToken() string {
+	if x != nil {
+		return x.SessionToken
+	}
+	return ""
+}
+
 var File_internal_proto_objectstoreexchangepb_exchange_proto protoreflect.FileDescriptor
 
 const file_internal_proto_objectstoreexchangepb_exchange_proto_rawDesc = "" +
@@ -155,11 +225,16 @@ const file_internal_proto_objectstoreexchangepb_exchange_proto_rawDesc = "" +
 	"3internal/proto/objectstoreexchangepb/exchange.proto\x12\x13objectstoreexchange\x1a\x1fgoogle/protobuf/timestamp.proto\"Q\n" +
 	"\x17ExchangeActorJwtRequest\x12 \n" +
 	"\tactor_jwt\x18\x01 \x01(\tB\x03\x80\x01\x01R\bactorJwt\x12\x14\n" +
-	"\x05force\x18\x02 \x01(\bR\x05force\"\x7f\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"\xcf\x01\n" +
 	"\x18ExchangeActorJwtResponse\x12&\n" +
 	"\faccess_token\x18\x01 \x01(\tB\x03\x80\x01\x01R\vaccessToken\x12;\n" +
 	"\vexpire_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"expireTime2\x85\x01\n" +
+	"expireTime\x12N\n" +
+	"\x0es3_credentials\x18\x03 \x01(\v2\".objectstoreexchange.S3CredentialsB\x03\x80\x01\x01R\rs3Credentials\"\x8e\x01\n" +
+	"\rS3Credentials\x12\"\n" +
+	"\raccess_key_id\x18\x01 \x01(\tR\vaccessKeyId\x12/\n" +
+	"\x11secret_access_key\x18\x02 \x01(\tB\x03\x80\x01\x01R\x0fsecretAccessKey\x12(\n" +
+	"\rsession_token\x18\x03 \x01(\tB\x03\x80\x01\x01R\fsessionToken2\x85\x01\n" +
 	"\x12CredentialExchange\x12o\n" +
 	"\x10ExchangeActorJwt\x12,.objectstoreexchange.ExchangeActorJwtRequest\x1a-.objectstoreexchange.ExchangeActorJwtResponseB;Z9go.ate.dev/substrate/internal/proto/objectstoreexchangepbb\x06proto3"
 
@@ -175,21 +250,23 @@ func file_internal_proto_objectstoreexchangepb_exchange_proto_rawDescGZIP() []by
 	return file_internal_proto_objectstoreexchangepb_exchange_proto_rawDescData
 }
 
-var file_internal_proto_objectstoreexchangepb_exchange_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_internal_proto_objectstoreexchangepb_exchange_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_internal_proto_objectstoreexchangepb_exchange_proto_goTypes = []any{
 	(*ExchangeActorJwtRequest)(nil),  // 0: objectstoreexchange.ExchangeActorJwtRequest
 	(*ExchangeActorJwtResponse)(nil), // 1: objectstoreexchange.ExchangeActorJwtResponse
-	(*timestamppb.Timestamp)(nil),    // 2: google.protobuf.Timestamp
+	(*S3Credentials)(nil),            // 2: objectstoreexchange.S3Credentials
+	(*timestamppb.Timestamp)(nil),    // 3: google.protobuf.Timestamp
 }
 var file_internal_proto_objectstoreexchangepb_exchange_proto_depIdxs = []int32{
-	2, // 0: objectstoreexchange.ExchangeActorJwtResponse.expire_time:type_name -> google.protobuf.Timestamp
-	0, // 1: objectstoreexchange.CredentialExchange.ExchangeActorJwt:input_type -> objectstoreexchange.ExchangeActorJwtRequest
-	1, // 2: objectstoreexchange.CredentialExchange.ExchangeActorJwt:output_type -> objectstoreexchange.ExchangeActorJwtResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	3, // 0: objectstoreexchange.ExchangeActorJwtResponse.expire_time:type_name -> google.protobuf.Timestamp
+	2, // 1: objectstoreexchange.ExchangeActorJwtResponse.s3_credentials:type_name -> objectstoreexchange.S3Credentials
+	0, // 2: objectstoreexchange.CredentialExchange.ExchangeActorJwt:input_type -> objectstoreexchange.ExchangeActorJwtRequest
+	1, // 3: objectstoreexchange.CredentialExchange.ExchangeActorJwt:output_type -> objectstoreexchange.ExchangeActorJwtResponse
+	3, // [3:4] is the sub-list for method output_type
+	2, // [2:3] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_internal_proto_objectstoreexchangepb_exchange_proto_init() }
@@ -203,7 +280,7 @@ func file_internal_proto_objectstoreexchangepb_exchange_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_proto_objectstoreexchangepb_exchange_proto_rawDesc), len(file_internal_proto_objectstoreexchangepb_exchange_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
