@@ -23,6 +23,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -272,5 +273,76 @@ func TestPolicyVersionReadsTheConnectHeader(t *testing.T) {
 		if got := policyVersion(md); got != want {
 			t.Errorf("policyVersion(%q) = %d, want %d", value, got, want)
 		}
+	}
+}
+
+type policyAnswer struct {
+	policy *ateapi.EgressPolicy
+	err    error
+}
+
+// heldClient hands every policy read to the test, which answers them in the
+// order it wants.
+type heldClient struct {
+	ateapi.ControlClient
+	reads chan chan policyAnswer
+}
+
+func (c *heldClient) GetActorEgressPolicy(context.Context, *ateapi.GetActorEgressPolicyRequest, ...grpc.CallOption) (*ateapi.EgressPolicy, error) {
+	answer := make(chan policyAnswer)
+	c.reads <- answer
+	a := <-answer
+	return a.policy, a.err
+}
+
+// Two reads overlap. Whichever ends last, the requests inside a tunnel, which
+// name no version, are not decided by the policy that was replaced.
+func TestPolicyCacheOverlappingReads(t *testing.T) {
+	allow := func(uid string, version int64) policyAnswer {
+		p := allowAllPolicy()
+		p.Metadata = &ateapi.ResourceMetadata{Uid: uid, Version: version}
+		return policyAnswer{policy: p}
+	}
+	deny := func(uid string, version int64) policyAnswer {
+		return policyAnswer{policy: &ateapi.EgressPolicy{Metadata: &ateapi.ResourceMetadata{Uid: uid, Version: version}}}
+	}
+	for _, tc := range []struct {
+		name string
+		// The versions the two reads were asked for, and their answers in the
+		// order they arrive.
+		firstMin, lastMin int64
+		first, last       policyAnswer
+	}{
+		{"the read from before an update ends last", 2, 0, deny("a", 2), allow("a", 1)},
+		{"the read from after an update ends last", 0, 2, allow("a", 1), deny("a", 2)},
+		{"the policy was recreated", 0, 1, allow("a", 5), deny("b", 1)},
+		{"the policy was deleted", 0, 1, allow("a", 5), policyAnswer{err: status.Error(codes.NotFound, "no policy")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &heldClient{reads: make(chan chan policyAnswer)}
+			c := newPolicyCache(client, 10*time.Second)
+			start := func(minVersion int64) (chan policyAnswer, chan struct{}) {
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					_, _ = c.get(context.Background(), testActorRef, minVersion)
+				}()
+				return <-client.reads, done
+			}
+			first, firstDone := start(tc.firstMin)
+			last, lastDone := start(tc.lastMin)
+			first <- tc.first
+			<-firstDone
+			last <- tc.last
+			<-lastDone
+
+			p, ok := c.cached(testActorRef, 0)
+			if !ok {
+				t.Fatal("nothing is cached after two reads")
+			}
+			if p != nil && p.RuleCount() != 0 {
+				t.Errorf("the cache holds the replaced policy with %d rules", p.RuleCount())
+			}
+		})
 	}
 }
