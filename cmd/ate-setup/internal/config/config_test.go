@@ -528,6 +528,7 @@ func TestRequireTransferServiceAccount(t *testing.T) {
 		{name: "GKE without a project", cfg: Config{TransferGSAName: "xfer"}, wantKey: "gcp.projectID"},
 		{name: "GKE with both", cfg: Config{TransferGSAName: "xfer", ProjectID: "proj"}},
 		{name: "kind without either", cfg: Config{Kind: true}},
+		{name: "S3 without either", cfg: Config{StorageBackend: StorageBackendS3}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := tc.cfg.RequireTransferServiceAccount()
@@ -571,6 +572,43 @@ func TestLoadTransferServiceAccount(t *testing.T) {
 			}
 			if got := cfg.TransferServiceAccount(); got != tc.want {
 				t.Errorf("TransferServiceAccount() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadStorageBackend(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		opts    Options
+		env     map[string]string
+		want    string
+		wantErr string
+	}{
+		{name: "defaults to gcs", want: StorageBackendGCS},
+		{name: "kind defaults to s3", opts: Options{Kind: true}, want: StorageBackendS3},
+		{name: "s3 with a region", env: map[string]string{"STORAGE_BACKEND": "s3", "STORAGE_S3_REGION": "ap-northeast-2"}, want: StorageBackendS3},
+		{name: "s3 without a region", env: map[string]string{"STORAGE_BACKEND": "s3"}, wantErr: "STORAGE_S3_REGION"},
+		{name: "gcs on kind", opts: Options{Kind: true}, env: map[string]string{"STORAGE_BACKEND": "gcs"}, wantErr: "rustfs"},
+		{name: "unknown backend", env: map[string]string{"STORAGE_BACKEND": "azure"}, wantErr: "gcs or s3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loadEnv(t)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			cfg, err := Load(tc.opts)
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Load() error = %v, want it to contain %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.StorageBackend != tc.want {
+				t.Errorf("StorageBackend = %q, want %q", cfg.StorageBackend, tc.want)
 			}
 		})
 	}

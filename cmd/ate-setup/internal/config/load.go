@@ -239,6 +239,8 @@ func buildConfig(root string, env map[string]string, r *Resolved) (*Config, erro
 		EgressGatewayExtraSPIFFEIDs: splitList(r.String("ateapi.authz.egressGatewayExtraSPIFFEIDs")),
 		DefaultEgressGatewayAddress: r.String("ateapi.defaultEgressGatewayAddress"),
 
+		StorageBackend:     r.String("storage.backend"),
+		S3Region:           r.String("storage.s3Region"),
 		BucketName:         r.String("storage.bucketName"),
 		SnapshotLocation:   r.String("storage.snapshotLocation"),
 		TransferGSAName:    r.String("storage.transferGSAName"),
@@ -376,6 +378,12 @@ func applyKindDefaults(r *Resolved) {
 	if !namedExplicitly(r, "ko.defaultPlatforms") {
 		r.set("ko.defaultPlatforms", "linux/"+runtime.GOARCH, OriginKindProfile)
 	}
+	// Kind stores snapshots in its local rustfs through S3. Unlike the
+	// settings around it, an ambient value is kept, and validateStorageBackend
+	// refuses gcs on kind.
+	if !r.Supplied("storage.backend") {
+		r.set("storage.backend", StorageBackendS3, OriginKindProfile)
+	}
 	if !namedExplicitly(r, "storage.bucketName") {
 		r.set("storage.bucketName", "ate-snapshots", OriginKindProfile)
 	}
@@ -384,6 +392,26 @@ func applyKindDefaults(r *Resolved) {
 	if !namedExplicitly(r, "storage.snapshotLocation") {
 		r.set("storage.snapshotLocation", "gs://"+r.String("storage.bucketName")+"/", OriginKindProfile)
 	}
+}
+
+// validateStorageBackend checks the backend against the cluster and the
+// settings it needs.
+func validateStorageBackend(cfg *Config, r *Resolved) error {
+	backend, _ := r.Value("storage.backend")
+	switch cfg.StorageBackend {
+	case StorageBackendGCS:
+		if cfg.Kind {
+			kind, _ := r.Value(kindEnabledKey)
+			return &ConflictError{A: backend, B: kind, Why: "kind stores snapshots in its local rustfs through " + StorageBackendS3}
+		}
+	case StorageBackendS3:
+		if !cfg.Kind && cfg.S3Region == "" {
+			return r.Require("storage.s3Region")
+		}
+	default:
+		return &InvalidError{Value: backend, Want: StorageBackendGCS + " or " + StorageBackendS3}
+	}
+	return nil
 }
 
 // namedExplicitly reports whether a flag or configuration file supplied the
@@ -427,6 +455,10 @@ func validateResolved(cfg *Config, r *Resolved) error {
 			return &InvalidError{Value: ipType, Want: strings.Join(
 				[]string{CloudSQLIPTypePrivate, CloudSQLIPTypePublic, CloudSQLIPTypePSC}, ", ")}
 		}
+	}
+
+	if err := validateStorageBackend(cfg, r); err != nil {
+		return err
 	}
 
 	if size, _ := r.Value("clusterSize"); cfg.ClusterSize != ClusterSizeSize0 && cfg.ClusterSize != ClusterSizeSize10 {

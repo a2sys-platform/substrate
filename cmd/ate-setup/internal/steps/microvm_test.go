@@ -825,6 +825,13 @@ func TestCheckMicroVMDepsRequiresStageTool(t *testing.T) {
 			t.Fatalf("checkMicroVMDeps() on non-Kind without gcloud = %v, want gcloud error", err)
 		}
 	})
+
+	t.Run("S3 has no stage tool", func(t *testing.T) {
+		env := &Env{Cfg: &config.Config{StorageBackend: config.StorageBackendS3, BucketName: "test-bucket"}}
+		if _, err := env.checkMicroVMDeps(); err == nil || !strings.Contains(err.Error(), "--sandbox-classes=gvisor") {
+			t.Fatalf("checkMicroVMDeps() on S3 = %v, want it to name --sandbox-classes=gvisor", err)
+		}
+	})
 }
 
 func TestMicroVMBucket(t *testing.T) {
