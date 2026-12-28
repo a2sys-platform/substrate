@@ -179,6 +179,9 @@ func (e *Env) renderSystemManifests(ctx context.Context) ([]byte, error) {
 	if manifest, err = setIDPServerIssuer(manifest, e.Cfg.ActorJWTIssuer); err != nil {
 		return nil, err
 	}
+	if manifest, err = e.setStorageConfig(manifest); err != nil {
+		return nil, err
+	}
 	if manifest, err = e.setAgentgatewayIngressAllowedSPIFFEIDs(manifest); err != nil {
 		return nil, err
 	}
@@ -896,10 +899,58 @@ func (e *Env) storageConfigPath() string {
 	return e.Cfg.Manifest("ate-storage-config.yaml")
 }
 
+// renderStorageConfig renders the environment's storage settings.
+func (e *Env) renderStorageConfig() ([]byte, error) {
+	manifest, err := os.ReadFile(e.storageConfigPath())
+	if err != nil {
+		return nil, fmt.Errorf("while reading the storage settings: %w", err)
+	}
+	return e.setStorageConfig(manifest)
+}
+
 // applyStorageConfig applies the environment's storage settings.
 func (e *Env) applyStorageConfig(ctx context.Context) error {
-	return e.Kube.ApplyPath(ctx, e.storageConfigPath())
+	manifest, err := e.renderStorageConfig()
+	if err != nil {
+		return err
+	}
+	return e.Kube.ApplyBytes(ctx, manifest)
 }
+
+// setStorageConfig points the ate-storage-config ConfigMap in manifest at S3
+// under --storage-backend=s3. The GCS and kind settings are the checked-in
+// ones. No credential is written: the sidecars use the pod's own AWS identity.
+func (e *Env) setStorageConfig(manifest []byte) ([]byte, error) {
+	if e.Cfg.Kind || e.Cfg.StorageBackend != config.StorageBackendS3 {
+		return manifest, nil
+	}
+	nodes, err := (&kio.ByteReader{
+		Reader:                bytes.NewReader(manifest),
+		OmitReaderAnnotations: true,
+	}).Read()
+	if err != nil {
+		return nil, fmt.Errorf("while parsing manifest: %w", err)
+	}
+	i := slices.IndexFunc(nodes, func(node *yaml.RNode) bool {
+		return node.GetKind() == "ConfigMap" && node.GetName() == storageConfigMap
+	})
+	if i < 0 {
+		return nil, fmt.Errorf("the manifest has no configmap/%s", storageConfigMap)
+	}
+	nodes[i].SetDataMap(map[string]string{
+		"ATE_STORAGE_BACKEND": config.StorageBackendS3,
+		"AWS_REGION":          e.Cfg.S3Region,
+	})
+	var out bytes.Buffer
+	if err := (kio.ByteWriter{Writer: &out}).Write(nodes); err != nil {
+		return nil, fmt.Errorf("while writing manifest: %w", err)
+	}
+	return out.Bytes(), nil
+}
+
+// storageConfigMap is the ConfigMap the objectstore-plugin sidecars read their
+// storage settings from through envFrom.
+const storageConfigMap = "ate-storage-config"
 
 // otelConfigMap is the ConfigMap every control plane component reads its
 // telemetry settings from through envFrom.

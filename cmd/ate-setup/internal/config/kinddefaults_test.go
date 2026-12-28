@@ -25,6 +25,7 @@ import (
 var kindDefaults = map[string]string{
 	"context":                  "kind-kind",
 	"ko.dockerRepo":            "localhost:5001",
+	"storage.backend":          "s3",
 	"storage.bucketName":       "ate-snapshots",
 	"storage.snapshotLocation": "gs://ate-snapshots/",
 	"ko.defaultPlatforms":      "linux/" + runtimeGOARCH(),

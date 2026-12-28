@@ -333,7 +333,9 @@ demos, the [benchmarks](benchmarking.md#settings), and the
 | `record.dir`                                 | `ATE_RECORD_DIR`                                | `--record-dir`                                     | —                     | (global)                                 |
 | `rolloutTimeout`                             | `ATE_INSTALL_ROLLOUT_TIMEOUT`                   | `--rollout-timeout`                                | `1m0s`                | (global)                                 |
 | `sandboxClasses`                             | `ATE_INSTALL_SANDBOX_CLASSES`                   | `--sandbox-classes`                                | `gvisor,microvm`      | `deploy ate-system`, `deploy sandboxconfig` |
+| `storage.backend`                            | `STORAGE_BACKEND`                               | `--storage-backend`                                | `gcs`                 | (global)                                 |
 | `storage.bucketName`                         | `BUCKET_NAME`                                   | `--storage-bucket-name`                            | —                     | (global)                                 |
+| `storage.s3Region`                           | `STORAGE_S3_REGION`                             | `--storage-s3-region`                              | —                     | (global)                                 |
 | `storage.snapshotLocation`                   | `SNAPSHOT_LOCATION`                             | `--snapshot-location`                              | —                     | (global)                                 |
 | `storage.transferGSAName`                    | `SNAPSHOT_TRANSFER_GSA_NAME`                    | `--snapshot-transfer-gsa-name`                     | —                     | (global)                                 |
 
@@ -380,7 +382,15 @@ ate-api-server's identity needs `roles/iam.serviceAccountTokenCreator` on it,
 and the account needs object admin and bucket viewer on every snapshot bucket.
 `tools/setup-gcp create iam` in [substrate-gke](https://github.com/ai-on-gke/substrate-gke) creates it under that name,
 `ate-snapshot-transfer` by default, with both grants.
-kind does not use it.
+kind and S3 do not use it.
+
+On S3, set `storage.backend` to `s3`, `storage.s3Region` to the bucket's region
+and `storage.snapshotLocation` to an `s3://` URI. ate-setup then writes the
+backend and the region to `ate-storage-config`. The sidecars use their pod's
+own AWS identity, such as an EKS Pod Identity role. ate-setup does not create
+the bucket or the roles, and does not stage microVM assets on S3, so deploy
+with `--sandbox-classes=gvisor`. After changing the backend or the region of an
+existing install, restart `deployment/ate-api-server` and `daemonset/atelet`.
 
 The exchange verifies the actor JWT with keys it fetches from `actorJWT.issuer`
 through OpenID Connect discovery. The default issuer is the install's

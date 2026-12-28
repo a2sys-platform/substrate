@@ -46,6 +46,10 @@ const (
 	SandboxClassGvisor  = "gvisor"
 	SandboxClassMicrovm = "microvm"
 
+	// Object stores the objectstore-plugin sidecars use.
+	StorageBackendGCS = "gcs"
+	StorageBackendS3  = "s3"
+
 	// Cluster size profiles. size0 is the shipped footprint; size10 assumes a
 	// dedicated node for PostgreSQL and raises the store, its client pool, and
 	// the podcertificate controller's API rate limits to match.
@@ -142,6 +146,14 @@ type Config struct {
 	// ActorJWTIssuer is the iss claim of actor JWTs (ACTOR_JWT_ISSUER). It
 	// defaults to the in-cluster URL of the install's ate-idp-server Service.
 	ActorJWTIssuer string
+
+	// StorageBackend is the objectstore-plugin sidecars' object store
+	// (STORAGE_BACKEND): gcs or s3. Kind always uses s3.
+	StorageBackend string
+
+	// S3Region is the AWS region of the snapshot bucket on S3
+	// (STORAGE_S3_REGION). Kind's rustfs has its own.
+	S3Region string
 
 	// BucketName is the object-storage bucket (BUCKET_NAME) used for staging
 	// microVM assets and passed to benchmark scripts. The kind profile also
@@ -329,9 +341,9 @@ func (c *Config) Resolved() *Resolved {
 
 // TransferServiceAccount is the email of the snapshot transfer service
 // account, built from TransferGSAName and ProjectID the same way substrate-gke's
-// tools/setup-gcp builds it. It is empty when either is.
+// tools/setup-gcp builds it. It is empty when either is, and on S3.
 func (c *Config) TransferServiceAccount() string {
-	if c.TransferGSAName == "" || c.ProjectID == "" {
+	if c.StorageBackend == StorageBackendS3 || c.TransferGSAName == "" || c.ProjectID == "" {
 		return ""
 	}
 	return c.TransferGSAName + "@" + c.ProjectID + ".iam.gserviceaccount.com"
@@ -340,9 +352,9 @@ func (c *Config) TransferServiceAccount() string {
 // RequireTransferServiceAccount fails when the install would deploy
 // ate-api-server on GCS without a transfer service account. Its credential
 // exchange impersonates the account and refuses to start without one.
-// ate-setup installs GCS everywhere but kind, which uses S3.
+// Kind uses S3 whatever StorageBackend says.
 func (c *Config) RequireTransferServiceAccount() error {
-	if c.Kind {
+	if c.Kind || c.StorageBackend == StorageBackendS3 {
 		return nil
 	}
 	if c.TransferGSAName == "" {

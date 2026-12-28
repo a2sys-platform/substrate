@@ -146,6 +146,15 @@ var Registry = []Setting{
 	},
 
 	{
+		Key: "storage.backend", Env: "STORAGE_BACKEND", Flag: "storage-backend", Kind: KindString,
+		Default: StorageBackendGCS,
+		Usage:   "Object store of the objectstore-plugin sidecars: gcs or s3 (the kind profile uses s3)",
+	},
+	{
+		Key: "storage.s3Region", Env: "STORAGE_S3_REGION", Flag: "storage-s3-region", Kind: KindString,
+		Usage: "AWS region of the snapshot bucket (required with --storage-backend=s3, unused on kind)",
+	},
+	{
 		Key: "storage.bucketName", Env: "BUCKET_NAME", Flag: "storage-bucket-name", Kind: KindString,
 		Usage: "Object-storage bucket passed to install scripts; the kind profile derives --snapshot-location from it",
 	},
@@ -155,7 +164,7 @@ var Registry = []Setting{
 	},
 	{
 		Key: "storage.transferGSAName", Env: "SNAPSHOT_TRANSFER_GSA_NAME", Flag: "snapshot-transfer-gsa-name", Kind: KindString,
-		Usage: "Name of the Google service account snapshot transfers run as on GCS, in gcp.projectID. ate-api-server's credential exchange impersonates it (required to deploy ate-api-server on GKE, unused on kind)",
+		Usage: "Name of the Google service account snapshot transfers run as on GCS, in gcp.projectID. ate-api-server's credential exchange impersonates it (required to deploy ate-api-server on GCS, unused on S3)",
 	},
 
 	{

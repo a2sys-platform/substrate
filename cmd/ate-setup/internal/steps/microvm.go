@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -39,6 +40,7 @@ import (
 	k8sruntime "k8s.io/apimachinery/pkg/runtime"
 
 	atev1 "go.ate.dev/substrate/api/infra/k8s/ate/v1"
+	"go.ate.dev/substrate/cmd/ate-setup/internal/config"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/kube"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/log"
 	"go.ate.dev/substrate/cmd/ate-setup/internal/render"
@@ -272,6 +274,9 @@ func loadMicroVMAssetDigests(tmplPath string) (map[string]map[string]string, err
 // checkMicroVMDeps validates the asset bucket configuration and staging CLI
 // tool before cluster mutation or archive downloads begin.
 func (e *Env) checkMicroVMDeps() (string, error) {
+	if !e.Cfg.Kind && e.Cfg.StorageBackend == config.StorageBackendS3 {
+		return "", errors.New("microVM assets are staged only to GCS or kind's rustfs, so storage.backend=s3 needs --sandbox-classes=gvisor")
+	}
 	bucket, err := e.microVMBucket()
 	if err != nil {
 		return "", err

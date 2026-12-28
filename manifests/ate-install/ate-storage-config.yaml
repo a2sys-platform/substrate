@@ -18,7 +18,8 @@
 # ATE_STORAGE_BACKEND "s3" with the AWS_* variables selects S3. Any other value
 # selects GCS.
 #
-# This file holds the GCS settings. The kind overlay supplies a ConfigMap of the
+# This file holds the GCS settings, which ate-setup replaces with the S3 ones
+# under --storage-backend=s3. The kind overlay supplies a ConfigMap of the
 # same name for rustfs, plus the optional ate-storage-credentials Secret; see
 # manifests/ate-install/kind/ate-storage-config.yaml.
 #
