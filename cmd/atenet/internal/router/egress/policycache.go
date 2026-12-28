@@ -72,6 +72,9 @@ const minCleanupSize = 64
 type policyEntry struct {
 	policy  *egresspolicy.Policy
 	expires time.Time
+	// uid is the fetched policy's, empty for no policy. Versions order only
+	// the reads of one policy: a recreated policy starts again at 1.
+	uid string
 	// version is the newest policy version this fetch is known to be at least
 	// as new as: the fetched policy's own, or the version the caller asked
 	// for when the fetch came back with less (no policy, or a read that had
@@ -172,7 +175,18 @@ func (c *policyCache) fetch(ctx context.Context, ref resources.ActorRef, minVers
 	if c.ttl > 0 {
 		c.mu.Lock()
 		now := c.now()
-		c.entries[ref] = policyEntry{policy: policy, expires: now.Add(c.ttl), version: max(resp.GetMetadata().GetVersion(), minVersion)}
+		entry := policyEntry{
+			policy:  policy,
+			expires: now.Add(c.ttl),
+			uid:     resp.GetMetadata().GetUid(),
+			version: max(resp.GetMetadata().GetVersion(), minVersion),
+		}
+		// A read that began before a policy change can end after the one that
+		// saw the change. It must not bring the old version back.
+		live, ok := c.entries[ref]
+		if !ok || !now.Before(live.expires) || live.uid != entry.uid || live.version <= entry.version {
+			c.entries[ref] = entry
+		}
 		if len(c.entries) >= c.cleanupAt {
 			for k, e := range c.entries {
 				if !now.Before(e.expires) {
