@@ -56,7 +56,7 @@ type CredentialExchangeClient interface {
 	//   - NOT_FOUND: the actor is gone or was recreated.
 	//   - FAILED_PRECONDITION: the exchange is not allowed to read actors.
 	//   - INTERNAL: the actor's grants cannot be derived or expressed as an
-	//     access boundary.
+	//     access boundary or session policy.
 	//   - UNAVAILABLE: ate-api-server or the credential issuer cannot be
 	//     reached, or the actor JWT signing keys cannot be fetched from their
 	//     issuer.
@@ -102,7 +102,7 @@ type CredentialExchangeServer interface {
 	//   - NOT_FOUND: the actor is gone or was recreated.
 	//   - FAILED_PRECONDITION: the exchange is not allowed to read actors.
 	//   - INTERNAL: the actor's grants cannot be derived or expressed as an
-	//     access boundary.
+	//     access boundary or session policy.
 	//   - UNAVAILABLE: ate-api-server or the credential issuer cannot be
 	//     reached, or the actor JWT signing keys cannot be fetched from their
 	//     issuer.

@@ -19,10 +19,19 @@ package credential
 
 import "time"
 
-// Token is a storage credential and when it expires.
+// Token is a storage credential and when it expires. The GCS issuer sets
+// AccessToken and the S3 issuer sets S3.
 type Token struct {
 	AccessToken string
+	S3          *S3Keys
 	Expiry      time.Time
+}
+
+// S3Keys are the temporary credentials of one STS session.
+type S3Keys struct {
+	AccessKeyID     string
+	SecretAccessKey string
+	SessionToken    string
 }
 
 // MinServeLifetime is the least remaining lifetime a cached Token is served

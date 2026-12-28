@@ -36,7 +36,7 @@ service CredentialExchange {
   //   - NOT_FOUND: the actor is gone or was recreated.
   //   - FAILED_PRECONDITION: the exchange is not allowed to read actors.
   //   - INTERNAL: the actor's grants cannot be derived or expressed as an
-  //     access boundary.
+  //     access boundary or session policy.
   //   - UNAVAILABLE: ate-api-server or the credential issuer cannot be
   //     reached, or the actor JWT signing keys cannot be fetched from their
   //     issuer.
@@ -57,9 +57,19 @@ message ExchangeActorJwtRequest {
 }
 
 message ExchangeActorJwtResponse {
-  // The GCS OAuth access token.
+  // The GCS OAuth access token. Empty on S3.
   string access_token = 1 [ debug_redact = true ];
 
   // When the credential expires.
   google.protobuf.Timestamp expire_time = 2;
+
+  // The S3 credentials. Unset on GCS.
+  S3Credentials s3_credentials = 3 [ debug_redact = true ];
+}
+
+// S3Credentials are the temporary credentials of one STS session.
+message S3Credentials {
+  string access_key_id = 1;
+  string secret_access_key = 2 [ debug_redact = true ];
+  string session_token = 3 [ debug_redact = true ];
 }
