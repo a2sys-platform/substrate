@@ -617,6 +617,56 @@ func dataPlaneWorkloads(t *testing.T, manifest []byte) (daemonSets map[string]ap
 	return daemonSets, deployments
 }
 
+// Every path that applies atelet mounts the configured image credential
+// provider. Without one, atelet keeps the GKE host paths, and kind's atelet
+// and fake-atelet mount none.
+func TestSetImageCredentialProvider(t *testing.T) {
+	const (
+		configPath = "/etc/eks/image-credential-provider/config.json"
+		binDir     = "/etc/eks/image-credential-provider"
+	)
+	for _, tc := range []struct {
+		name string
+		cfg  config.Config
+		want map[string]string
+	}{
+		{"default", config.Config{}, map[string]string{
+			"image-credential-provider-config": "/etc/srv/kubernetes/cri_auth_config.yaml FileOrCreate",
+			"image-credential-provider-bin":    "/home/kubernetes/bin DirectoryOrCreate",
+		}},
+		{"configured", config.Config{ImageCredentialProviderConfig: configPath, ImageCredentialProviderBinDir: binDir}, map[string]string{
+			"image-credential-provider-config": configPath + " File",
+			"image-credential-provider-bin":    binDir + " Directory",
+		}},
+		{"kind", config.Config{Kind: true, ImageCredentialProviderConfig: configPath, ImageCredentialProviderBinDir: binDir}, map[string]string{}},
+		{"fake data plane", config.Config{FakeDataPlane: true, ImageCredentialProviderConfig: configPath, ImageCredentialProviderBinDir: binDir}, map[string]string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.cfg.Root = repoRoot(t)
+			e := &Env{Cfg: &tc.cfg}
+			for _, path := range []string{e.Cfg.Path(SystemOverlay(e.Cfg)), e.ateletManifestPath()} {
+				manifest, err := e.render(path)
+				if err != nil {
+					t.Fatalf("render(%s): %v", path, err)
+				}
+				if manifest, err = e.setImageCredentialProvider(manifest); err != nil {
+					t.Fatalf("setImageCredentialProvider(%s): %v", path, err)
+				}
+				daemonSets, _ := dataPlaneWorkloads(t, manifest)
+				got := map[string]string{}
+				for _, v := range daemonSets["atelet"].Spec.Template.Spec.Volumes {
+					if strings.HasPrefix(v.Name, "image-credential-provider-") {
+						got[v.Name] = v.HostPath.Path + " " + string(*v.HostPath.Type)
+					}
+				}
+				if !reflect.DeepEqual(got, tc.want) {
+					t.Errorf("%s: provider volumes = %v, want %v", path, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // Under --fake-data-plane every path that applies atelet or ate-controller
 // carries the fake data plane: fake-atelet in atelet's DaemonSet, with the
 // storage settings the overlay gives atelet's objectstore-plugin, whose

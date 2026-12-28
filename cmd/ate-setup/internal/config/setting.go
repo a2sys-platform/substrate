@@ -159,6 +159,17 @@ var Registry = []Setting{
 	},
 
 	{
+		Key: "atelet.imageCredentialProviderConfig", Env: "ATELET_IMAGE_CREDENTIAL_PROVIDER_CONFIG", Flag: "atelet-image-credential-provider-config",
+		Kind:  KindString,
+		Usage: "Host path of the node's kubelet image credential provider config, for example /etc/eks/image-credential-provider/config.json on EKS (default: the GKE path; needs --atelet-image-credential-provider-bin-dir)",
+	},
+	{
+		Key: "atelet.imageCredentialProviderBinDir", Env: "ATELET_IMAGE_CREDENTIAL_PROVIDER_BIN_DIR", Flag: "atelet-image-credential-provider-bin-dir",
+		Kind:  KindString,
+		Usage: "Host path of the node's image credential provider binaries, for example /etc/eks/image-credential-provider on EKS (default: the GKE path; needs --atelet-image-credential-provider-config)",
+	},
+
+	{
 		Key: "atenet.dataplane", Env: "ATE_ATENET_DATAPLANE", Flag: "atenet-dataplane", Kind: KindString,
 		Default: RouterEnvoy,
 		Usage:   "Atenet ingress and egress dataplane: envoy or agentgateway",
