@@ -628,6 +628,43 @@ func TestLoadDockerBuildFlags(t *testing.T) {
 	}
 }
 
+func TestLoadImageCredentialProvider(t *testing.T) {
+	const (
+		configEnv = "ATELET_IMAGE_CREDENTIAL_PROVIDER_CONFIG"
+		binDirEnv = "ATELET_IMAGE_CREDENTIAL_PROVIDER_BIN_DIR"
+	)
+	for _, tc := range []struct {
+		name           string
+		config, binDir string
+		wantErr        string
+	}{
+		{name: "neither"},
+		{name: "both", config: "/etc/provider/config.json", binDir: "/etc/provider"},
+		{name: "config alone", config: "/etc/provider/config.json", wantErr: "needs both paths"},
+		{name: "bin dir alone", binDir: "/etc/provider", wantErr: "needs both paths"},
+		{name: "relative path", config: "config.json", binDir: "/etc/provider", wantErr: "absolute path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loadEnv(t)
+			t.Setenv(configEnv, tc.config)
+			t.Setenv(binDirEnv, tc.binDir)
+			cfg, err := Load(Options{})
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("Load() error = %v, want it to contain %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if cfg.ImageCredentialProviderConfig != tc.config || cfg.ImageCredentialProviderBinDir != tc.binDir {
+				t.Errorf("provider = %q, %q, want %q, %q", cfg.ImageCredentialProviderConfig, cfg.ImageCredentialProviderBinDir, tc.config, tc.binDir)
+			}
+		})
+	}
+}
+
 func firstRealPreviewGate(t *testing.T) string {
 	t.Helper()
 	gates := preview.NewForTest(t, "ALL").Enabled()

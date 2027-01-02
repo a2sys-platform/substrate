@@ -298,6 +298,8 @@ demos, the [benchmarks](benchmarking.md#settings), and the
 | `ateapi.postgres.schema`                     | `ATE_API_POSTGRES_SCHEMA`                       | `--ateapi-postgres-schema`                         | —                     | (global)                                 |
 | `ateapi.postgres.serverCAFile`               | `ATE_API_POSTGRES_SERVER_CA_FILE`               | `--ateapi-postgres-server-ca-file`                 | —                     | (global)                                 |
 | `ateapi.postgres.storageClass`               | `ATE_API_POSTGRES_STORAGE_CLASS`                | `--ateapi-postgres-storage-class`                  | —                     | (global)                                 |
+| `atelet.imageCredentialProviderBinDir`       | `ATELET_IMAGE_CREDENTIAL_PROVIDER_BIN_DIR`      | `--atelet-image-credential-provider-bin-dir`       | —                     | (global)                                 |
+| `atelet.imageCredentialProviderConfig`       | `ATELET_IMAGE_CREDENTIAL_PROVIDER_CONFIG`       | `--atelet-image-credential-provider-config`        | —                     | (global)                                 |
 | `atenet.dataplane`                           | `ATE_ATENET_DATAPLANE`                          | `--atenet-dataplane`                               | `envoy`               | (global)                                 |
 | `atenet.egress.additionalExtprocService`     | `ATE_ADDITIONAL_EGRESS_EXTPROC_SERVICE`         | `--experimental-additional-egress-extproc-service` | —                     | (global)                                 |
 | `atenet.egress.credentialProvider`           | `ATE_CREDENTIAL_PROVIDER`                       | `--credential-provider`                            | —                     | (global)                                 |
@@ -337,6 +339,20 @@ demos, the [benchmarks](benchmarking.md#settings), and the
 | `storage.s3TransferRoleARN`                  | `SNAPSHOT_TRANSFER_ROLE_ARN`                    | `--snapshot-transfer-role-arn`                     | —                     | (global)                                 |
 | `storage.snapshotLocation`                   | `SNAPSHOT_LOCATION`                             | `--snapshot-location`                              | —                     | (global)                                 |
 | `storage.transferGSAName`                    | `SNAPSHOT_TRANSFER_GSA_NAME`                    | `--snapshot-transfer-gsa-name`                     | —                     | (global)                                 |
+
+## Private image pulls
+
+atelet pulls private images with the node's kubelet image credential provider.
+By default it mounts GKE's host paths. On another distribution, set
+`atelet.imageCredentialProviderConfig` and
+`atelet.imageCredentialProviderBinDir` to the node's paths. On EKS nodes with
+AL2023 they are `/etc/eks/image-credential-provider/config.json` and
+`/etc/eks/image-credential-provider`. atelet does not start on a node without
+them.
+
+atelet runs the provider with its own pod's identity, not the node's, so on EKS
+that identity needs read access to a private ECR registry. When the provider
+fails, atelet logs a warning and pulls anonymously.
 
 ## Snapshot storage
 
