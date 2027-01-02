@@ -17,6 +17,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -277,6 +278,8 @@ func buildConfig(root string, env map[string]string, r *Resolved) (*Config, erro
 			IAMAuth:     r.String("ateapi.postgres.cloudsql.iamAuth"),
 			IPType:      r.String("ateapi.postgres.cloudsql.ipType"),
 		},
+		ImageCredentialProviderConfig:  r.String("atelet.imageCredentialProviderConfig"),
+		ImageCredentialProviderBinDir:  r.String("atelet.imageCredentialProviderBinDir"),
 		RolloutTimeout:                 rolloutTimeout,
 		rolloutTimeoutSet:              r.Supplied("rolloutTimeout"),
 		PodcertWorkersPerSigner:        podcertWorkers,
@@ -462,6 +465,17 @@ func validateResolved(cfg *Config, r *Resolved) error {
 	default:
 		level, _ := r.Value("ateapi.logLevel")
 		return &InvalidError{Value: level, Want: "debug, info, warn, or error"}
+	}
+
+	providerConfig, _ := r.Value("atelet.imageCredentialProviderConfig")
+	providerBinDir, _ := r.Value("atelet.imageCredentialProviderBinDir")
+	if (providerConfig.Raw == "") != (providerBinDir.Raw == "") {
+		return &ConflictError{A: providerConfig, B: providerBinDir, Why: "atelet's image credential provider needs both paths"}
+	}
+	for _, v := range []Value{providerConfig, providerBinDir} {
+		if v.Raw != "" && !path.IsAbs(v.Raw) {
+			return &InvalidError{Value: v, Want: "an absolute path on the node"}
+		}
 	}
 
 	switch cfg.ActorJWTAlgorithm {

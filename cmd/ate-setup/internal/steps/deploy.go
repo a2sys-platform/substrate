@@ -653,6 +653,10 @@ func (e *Env) DeployAtelet(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	manifest, err = e.setImageCredentialProvider(manifest)
+	if err != nil {
+		return err
+	}
 	manifest, err = e.ResolveManifestBytes(ctx, manifest)
 	if err != nil {
 		return err

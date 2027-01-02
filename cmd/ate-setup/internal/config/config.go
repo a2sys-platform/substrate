@@ -215,6 +215,14 @@ type Config struct {
 	// Proxy sidecar instead of a directly reachable PostgreSQL.
 	CloudSQL CloudSQLConfig
 
+	// ImageCredentialProviderConfig and ImageCredentialProviderBinDir are the
+	// host paths of the node's kubelet image credential provider, which atelet
+	// pulls private images with (ATELET_IMAGE_CREDENTIAL_PROVIDER_CONFIG,
+	// ATELET_IMAGE_CREDENTIAL_PROVIDER_BIN_DIR). Both empty keeps the GKE
+	// paths in atelet.yaml. Kind uses no provider.
+	ImageCredentialProviderConfig string
+	ImageCredentialProviderBinDir string
+
 	// RolloutTimeout is the timeout duration for rollout status checks.
 	RolloutTimeout time.Duration
 	// rolloutTimeoutSet records whether RolloutTimeout was asked for rather

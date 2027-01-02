@@ -182,6 +182,9 @@ func (e *Env) renderSystemManifests(ctx context.Context) ([]byte, error) {
 	if manifest, err = e.setAgentgatewayIngressAllowedSPIFFEIDs(manifest); err != nil {
 		return nil, err
 	}
+	if manifest, err = e.setImageCredentialProvider(manifest); err != nil {
+		return nil, err
+	}
 	// Drop a skipped gateway before the image steps below, so that the
 	// deploy builds no image for it.
 	if manifest, err = e.withoutSkippedGateways(manifest); err != nil {
@@ -221,6 +224,53 @@ func (e *Env) withoutSkippedGateways(manifest []byte) ([]byte, error) {
 			return ofGateway(node.GetName(), gateway)
 		})
 	})
+	var out bytes.Buffer
+	if err := (kio.ByteWriter{Writer: &out}).Write(nodes); err != nil {
+		return nil, fmt.Errorf("while writing manifest: %w", err)
+	}
+	return out.Bytes(), nil
+}
+
+// setImageCredentialProvider points atelet's image credential provider volumes
+// in manifest at the configured host paths. The File and Directory types fail
+// the pod on a node without the paths, where the base manifest's OrCreate
+// types would leave atelet an empty config. Kind's atelet and fake-atelet
+// mount no provider.
+func (e *Env) setImageCredentialProvider(manifest []byte) ([]byte, error) {
+	if e.Cfg.ImageCredentialProviderConfig == "" || e.Cfg.Kind || e.Cfg.FakeDataPlane {
+		return manifest, nil
+	}
+	nodes, err := (&kio.ByteReader{
+		Reader:                bytes.NewReader(manifest),
+		OmitReaderAnnotations: true,
+	}).Read()
+	if err != nil {
+		return nil, fmt.Errorf("while parsing manifest: %w", err)
+	}
+	i := slices.IndexFunc(nodes, func(node *yaml.RNode) bool {
+		return node.GetKind() == "DaemonSet" && node.GetName() == "atelet"
+	})
+	if i < 0 {
+		return nil, errors.New("the manifest has no daemonset/atelet")
+	}
+	for _, v := range []struct{ name, path, hostPathType string }{
+		{"image-credential-provider-config", e.Cfg.ImageCredentialProviderConfig, "File"},
+		{"image-credential-provider-bin", e.Cfg.ImageCredentialProviderBinDir, "Directory"},
+	} {
+		hostPath, err := nodes[i].Pipe(yaml.Lookup("spec", "template", "spec", "volumes", "[name="+v.name+"]", "hostPath"))
+		if err != nil {
+			return nil, err
+		}
+		if hostPath == nil {
+			return nil, fmt.Errorf("daemonset/atelet has no %s hostPath volume", v.name)
+		}
+		if err := hostPath.PipeE(yaml.SetField("path", yaml.NewStringRNode(v.path))); err != nil {
+			return nil, err
+		}
+		if err := hostPath.PipeE(yaml.SetField("type", yaml.NewStringRNode(v.hostPathType))); err != nil {
+			return nil, err
+		}
+	}
 	var out bytes.Buffer
 	if err := (kio.ByteWriter{Writer: &out}).Write(nodes); err != nil {
 		return nil, fmt.Errorf("while writing manifest: %w", err)

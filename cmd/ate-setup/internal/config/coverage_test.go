@@ -118,6 +118,8 @@ func valueFor(key string) string {
 		return "https://idp.example.com"
 	case "ateapi.logLevel":
 		return "debug"
+	case "atelet.imageCredentialProviderConfig", "atelet.imageCredentialProviderBinDir":
+		return "/etc/provider"
 	case "csi.setup":
 		return "none"
 	case "preview":
