@@ -155,6 +155,10 @@ type Config struct {
 	// (STORAGE_S3_REGION). Kind's rustfs has its own.
 	S3Region string
 
+	// S3TransferRoleARN is the IAM role S3 snapshot transfers run as, scoped
+	// to one actor each (SNAPSHOT_TRANSFER_ROLE_ARN). Kind has none.
+	S3TransferRoleARN string
+
 	// BucketName is the object-storage bucket (BUCKET_NAME) used for staging
 	// microVM assets and passed to benchmark scripts. The kind profile also
 	// derives SnapshotLocation from it.

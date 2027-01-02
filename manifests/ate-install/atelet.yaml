@@ -221,11 +221,12 @@ spec:
             cpu: 50m
             memory: 128Mi
         env:
-        # On GCS each transfer runs on a token scoped to its actor, from the
+        # Each transfer runs on a credential scoped to its actor, from the
         # credential exchange the control sidecar serves on the ate-api-server
         # Service. The plugin derives the exchange's address and certificate
         # name from the pod's namespace, and verifies the certificate with the
-        # service DNS trust bundle mounted below. S3 never calls it.
+        # service DNS trust bundle mounted below. S3 calls it only with a
+        # transfer role in ate-storage-config.
         - name: POD_NAMESPACE
           valueFrom:
             fieldRef:

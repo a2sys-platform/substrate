@@ -21,7 +21,7 @@ The numbered tags mark the boundaries Substrate holds:
 1. **Sandbox.** Each actor runs in its own gVisor or microVM sandbox, with its own network namespace and storage. Actor code cannot reach the node or other actors; it can only talk through its gateway path and DNS relay, where policy applies.
 2. **Gateways.** Traffic reaches actors only through the ingress gateway, from authenticated callers. Outbound traffic leaves only through the egress gateway and DNS relay. The gateway enforces destination policies and injects credentials, so sandboxes hold none.
 3. **Control plane.** Actors have no direct network path to the Substrate API, its database, or the Kubernetes API; their egress policy decides what external destinations or cluster services they can reach. Worker pods cannot reach the Substrate API or bundled database. API callers are authorized per atespace.
-4. **Storage.** Sandboxes never touch snapshot storage. On GCS, the node supervisor moves an actor's snapshots using credentials scoped to that one actor (S3 per-actor scoping is planned), and only the control plane copies or deletes them.
+4. **Storage.** Sandboxes never touch snapshot storage. The node supervisor moves an actor's snapshots using credentials scoped to that one actor (on S3, when a snapshot transfer role is set), and only the control plane copies or deletes them.
 
 Your application is outside these boundaries: it authenticates end users and decides which actors they can reach. A more detailed diagram is available in the [threat model](threat-model.md#architecture-of-substrate).
 
@@ -87,7 +87,7 @@ Other forms of tenancy:
 | Principle | Description | Status |
 | :--- | :--- | :--- |
 | **Untrusted Storage** | Persistence layers are treated as untrusted environments. Remote storage is protected with encryption. Local snapshot caching on storage attached to the node is multi-tenant and protected from cross-tenant attacks with encryption and strict filesystem permissions. | Met (Plugin isolation, SHA-256 asset verification)<br>Future (Per-Actor Encryption) |
-| **Dual-Party Snapshot Authorization** | Reading or writing snapshot storage requires dual-identity verification proving both the actor's identity and the node supervisor (`atelet`) operating on its behalf. Sandboxed guests cannot directly interact with snapshot storage. | Met (Supervisor-only storage access, Per-actor token exchange on GCS)<br>Future (Per-actor tokens on S3) |
+| **Dual-Party Snapshot Authorization** | Reading or writing snapshot storage requires dual-identity verification proving both the actor's identity and the node supervisor (`atelet`) operating on its behalf. Sandboxed guests cannot directly interact with snapshot storage. | Met (Supervisor-only storage access, Per-actor credential exchange on GCS, and on S3 with a snapshot transfer role) |
 
 ### Network
 

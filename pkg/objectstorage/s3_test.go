@@ -46,6 +46,15 @@ func s3ErrorClient(t *testing.T, status int, body string) ObjectStorage {
 	}))
 }
 
+func TestDescribeS3Error(t *testing.T) {
+	_, err := s3ErrorClient(t, http.StatusBadRequest,
+		`<?xml version="1.0"?><Error><Code>ExpiredToken</Code><Message>The provided token has expired.</Message></Error>`).GetObject(t.Context(), "bkt", "obj")
+	got, ok := DescribeServiceError(err)
+	if want := (ServiceError{HTTPStatus: http.StatusBadRequest, Code: "ExpiredToken"}); !ok || got != want {
+		t.Errorf("DescribeServiceError(%v) = %+v, %v, want %+v", err, got, ok, want)
+	}
+}
+
 // TestS3GetObjectClassifiesAbsence verifies which S3 GetObject errors are classified
 // as object absence (ReasonFailedGetExternalObject) versus opaque errors.
 func TestS3GetObjectClassifiesAbsence(t *testing.T) {

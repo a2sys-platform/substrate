@@ -28,9 +28,9 @@ import (
 // Credentials supplies the storage client a snapshot transfer runs with. The
 // node plugin asks once per transfer with the actor JWT the request carries,
 // and again with force set after storage refused a request, which means the
-// credential behind the client no longer covers the actor. The GCS source is
-// exchangeclient, which trades the JWT for a token scoped to the actor. The
-// S3 source is Ambient, which ignores the JWT.
+// credential behind the client no longer covers the actor. exchangeclient trades
+// the JWT for a credential scoped to the actor. Ambient, the source on S3
+// without a transfer role, ignores the JWT.
 type Credentials interface {
 	// Client returns the client for the actor actorJWT names.
 	Client(ctx context.Context, actorJWT string, force bool) (objectstorage.ObjectStorage, error)
@@ -53,7 +53,8 @@ func (a ambient) Client(context.Context, string, bool) (objectstorage.ObjectStor
 // stale: the actor's prefixes changed, or the token expired mid-transfer.
 func refused(err error) bool {
 	desc, ok := objectstorage.DescribeServiceError(err)
-	return ok && (desc.HTTPStatus == http.StatusUnauthorized || desc.HTTPStatus == http.StatusForbidden)
+	// S3 answers 400 to an expired session.
+	return ok && (desc.HTTPStatus == http.StatusUnauthorized || desc.HTTPStatus == http.StatusForbidden || desc.Code == "ExpiredToken")
 }
 
 // transfer is one FetchSnapshot or UploadSnapshot: the client its object

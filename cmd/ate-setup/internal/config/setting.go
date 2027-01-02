@@ -155,6 +155,10 @@ var Registry = []Setting{
 		Usage: "AWS region of the snapshot bucket (required with --storage-backend=s3, unused on kind)",
 	},
 	{
+		Key: "storage.s3TransferRoleARN", Env: "SNAPSHOT_TRANSFER_ROLE_ARN", Flag: "snapshot-transfer-role-arn", Kind: KindString,
+		Usage: "ARN of the IAM role snapshot transfers run as on S3. ate-api-server's credential exchange assumes it once per actor (required with --storage-backend=s3, unused on kind)",
+	},
+	{
 		Key: "storage.bucketName", Env: "BUCKET_NAME", Flag: "storage-bucket-name", Kind: KindString,
 		Usage: "Object-storage bucket passed to install scripts; the kind profile derives --snapshot-location from it",
 	},

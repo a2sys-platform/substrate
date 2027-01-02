@@ -336,6 +336,7 @@ demos, the [benchmarks](benchmarking.md#settings), and the
 | `storage.backend`                            | `STORAGE_BACKEND`                               | `--storage-backend`                                | `gcs`                 | (global)                                 |
 | `storage.bucketName`                         | `BUCKET_NAME`                                   | `--storage-bucket-name`                            | —                     | (global)                                 |
 | `storage.s3Region`                           | `STORAGE_S3_REGION`                             | `--storage-s3-region`                              | —                     | (global)                                 |
+| `storage.s3TransferRoleARN`                  | `SNAPSHOT_TRANSFER_ROLE_ARN`                    | `--snapshot-transfer-role-arn`                     | —                     | (global)                                 |
 | `storage.snapshotLocation`                   | `SNAPSHOT_LOCATION`                             | `--snapshot-location`                              | —                     | (global)                                 |
 | `storage.transferGSAName`                    | `SNAPSHOT_TRANSFER_GSA_NAME`                    | `--snapshot-transfer-gsa-name`                     | —                     | (global)                                 |
 
@@ -384,12 +385,18 @@ and the account needs object admin and bucket viewer on every snapshot bucket.
 `ate-snapshot-transfer` by default, with both grants.
 kind and S3 do not use it.
 
-On S3, set `storage.backend` to `s3`, `storage.s3Region` to the bucket's region
-and `storage.snapshotLocation` to an `s3://` URI. ate-setup then writes the
-backend and the region to `ate-storage-config`. The sidecars use their pod's
-own AWS identity, such as an EKS Pod Identity role. ate-setup does not create
+On S3, set `storage.backend` to `s3`, `storage.s3Region` to the bucket's region,
+`storage.snapshotLocation` to an `s3://` URI and `storage.s3TransferRoleARN` to
+the IAM role snapshot transfers run as. ate-setup then writes the backend, the
+region and the role to `ate-storage-config`. ate-api-server's credential
+exchange assumes the role once per actor, so ate-api-server's own AWS identity,
+such as an EKS Pod Identity role, needs `sts:AssumeRole` and `sts:TagSession` on
+it, as well as access to list, read, copy and delete snapshots. atelet's
+identity needs no access to the snapshot bucket. See
+[the plugin's README](../../cmd/objectstore-plugin/README.md#per-actor-snapshot-credentials-on-s3)
+for the session policy and tags. ate-setup does not create
 the bucket or the roles, and does not stage microVM assets on S3, so deploy
-with `--sandbox-classes=gvisor`. After changing the backend or the region of an
+with `--sandbox-classes=gvisor`. After changing the backend, the region or the role of an
 existing install, restart `deployment/ate-api-server` and `daemonset/atelet`.
 
 The exchange verifies the actor JWT with keys it fetches from `actorJWT.issuer`

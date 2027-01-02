@@ -16,7 +16,8 @@
 // a Unix socket. It runs as a sidecar: "node" next to atelet, serving snapshot
 // transfers and sandbox assets, and "control" next to ate-api-server. The
 // backend is chosen by ATE_STORAGE_BACKEND ("s3", or GCS by default) with the
-// ambient credentials.
+// ambient credentials. On S3, ATE_S3_TRANSFER_ROLE_ARN names the IAM role
+// snapshot transfers run as, scoped to one actor each. Both modes read it.
 // "healthcheck" reports whether a running plugin is serving, for the sidecar's
 // startup probe.
 package main
@@ -73,9 +74,9 @@ func main() {
 	timeout := flags.Duration("timeout", 5*time.Second, "healthcheck mode: how long to wait for the plugin to report that it is serving")
 	apiHost := installdefaults.APIServiceHost(installdefaults.NamespaceFromPodEnv())
 	var ncfg exchangeclient.Config
-	flags.StringVar(&ncfg.Address, "exchange-address", net.JoinHostPort(apiHost, strconv.Itoa(exchange.DefaultPort)), "node mode on GCS: address of the credential exchange the control sidecar serves, where each transfer's actor JWT is traded for a token scoped to the actor")
-	flags.StringVar(&ncfg.CAFile, "exchange-ca-file", serviceDNSTrustBundle, "node mode on GCS: CA bundle used to verify the exchange")
-	flags.StringVar(&ncfg.ServerName, "exchange-server-name", apiHost, "node mode on GCS: DNS name expected on the exchange's certificate, the API Service in the pod's namespace")
+	flags.StringVar(&ncfg.Address, "exchange-address", net.JoinHostPort(apiHost, strconv.Itoa(exchange.DefaultPort)), "node mode: address of the credential exchange the control sidecar serves, where each transfer's actor JWT is traded for a credential scoped to the actor. Unused on S3 without "+s3TransferRoleEnv)
+	flags.StringVar(&ncfg.CAFile, "exchange-ca-file", serviceDNSTrustBundle, "node mode: CA bundle used to verify the exchange")
+	flags.StringVar(&ncfg.ServerName, "exchange-server-name", apiHost, "node mode: DNS name expected on the exchange's certificate, the API Service in the pod's namespace")
 	var xcfg exchangeConfig
 	flags.StringVar(&xcfg.listen, "exchange-listen", "", "control mode: TCP address to serve the credential exchange on over TLS, for example :8445. Empty leaves it unserved.")
 	flags.StringVar(&xcfg.credBundle, "exchange-cred-bundle", "/run/servicedns.podcert.ate.dev/credential-bundle.pem", "control mode: PEM credential bundle the exchange serves with, the pod's service DNS certificate")
@@ -129,11 +130,11 @@ func main() {
 		if err != nil {
 			serverboot.Fatal(ctx, "Invalid --upload-memory-budget", err)
 		}
-		// On GCS every transfer runs on a token scoped to its actor, from the
-		// exchange. S3 has no per-actor credential and keeps the pod's own.
+		// Every transfer runs on a credential scoped to its actor, from the
+		// exchange. S3 without a transfer role keeps the pod's own.
 		var nodeOpts []objectstoreplugin.NodeOption
-		if !objectstorage.UsesS3() {
-			creds, err := exchangeclient.New(ncfg)
+		if !objectstorage.UsesS3() || os.Getenv(s3TransferRoleEnv) != "" {
+			creds, err := newExchangeClient(ctx, ncfg)
 			if err != nil {
 				serverboot.Fatal(ctx, "Failed to set up the credential exchange client", err)
 			}
@@ -203,6 +204,15 @@ func main() {
 	}
 	// Serve returns only once GracefulStop ran, so the exchange is draining.
 	<-exchangeDrained
+}
+
+// newExchangeClient builds the node plugin's credential source for the
+// configured backend.
+func newExchangeClient(ctx context.Context, cfg exchangeclient.Config) (*exchangeclient.Source, error) {
+	if objectstorage.UsesS3() {
+		return exchangeclient.NewS3(ctx, cfg)
+	}
+	return exchangeclient.New(cfg)
 }
 
 // newObjectStore builds the client the control plugin manages snapshot

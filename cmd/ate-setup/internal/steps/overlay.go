@@ -940,6 +940,8 @@ func (e *Env) setStorageConfig(manifest []byte) ([]byte, error) {
 	nodes[i].SetDataMap(map[string]string{
 		"ATE_STORAGE_BACKEND": config.StorageBackendS3,
 		"AWS_REGION":          e.Cfg.S3Region,
+		// Turns on per-actor credentials in both sidecars.
+		"ATE_S3_TRANSFER_ROLE_ARN": e.Cfg.S3TransferRoleARN,
 	})
 	var out bytes.Buffer
 	if err := (kio.ByteWriter{Writer: &out}).Write(nodes); err != nil {
