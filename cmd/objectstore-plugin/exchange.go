@@ -21,7 +21,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -33,6 +36,7 @@ import (
 	"go.ate.dev/substrate/internal/objectstoreplugin/actorlookup"
 	"go.ate.dev/substrate/internal/objectstoreplugin/exchange"
 	"go.ate.dev/substrate/internal/objectstoreplugin/gcsissuer"
+	"go.ate.dev/substrate/internal/objectstoreplugin/s3issuer"
 	exchangepb "go.ate.dev/substrate/internal/proto/objectstoreexchangepb"
 	"go.ate.dev/substrate/internal/serverboot"
 	"go.ate.dev/substrate/pkg/objectstorage"
@@ -48,25 +52,31 @@ type exchangeConfig struct {
 	ateapi          actorlookup.Config
 }
 
+// s3TransferRoleEnv names the IAM role S3 snapshot transfers run as. Setting it
+// turns per-actor credentials on. Without it an S3 install transfers with the
+// node pod's own credentials.
+const s3TransferRoleEnv = "ATE_S3_TRANSFER_ROLE_ARN"
+
 // newExchangeService builds the exchange handler for the configured backend.
 // The returned function closes what the handler holds open, the loopback
-// connection to ate-api-server, and is called at shutdown. GCS serves the
-// exchange. S3 answers UNIMPLEMENTED, since the S3 node plugin never calls
-// it: it ignores actor_jwt and transfers with the pod's own credentials. The
-// backend seam is exchange.Issuer, the one piece of the exchange that is not
-// shared between backends.
+// connection to ate-api-server, and is called at shutdown. S3 without a
+// transfer role answers UNIMPLEMENTED, since its node plugin never calls the
+// exchange: it ignores actor_jwt and transfers with the pod's own
+// credentials. The backend seam is exchange.Issuer, the one piece of the
+// exchange that is not shared between backends.
 func newExchangeService(ctx context.Context, cfg exchangeConfig) (exchangepb.CredentialExchangeServer, func(), error) {
-	if objectstorage.UsesS3() {
+	s3Role := os.Getenv(s3TransferRoleEnv)
+	if objectstorage.UsesS3() && s3Role == "" {
 		return exchangepb.UnimplementedCredentialExchangeServer{}, func() {}, nil
 	}
 	if cfg.issuer == "" {
-		return nil, nil, errors.New("--actor-jwt-issuer is required to serve the exchange on GCS")
+		return nil, nil, errors.New("--actor-jwt-issuer is required to serve the exchange")
 	}
-	if cfg.transferAccount == "" {
+	if !objectstorage.UsesS3() && cfg.transferAccount == "" {
 		return nil, nil, errors.New("--transfer-service-account is required to serve the exchange on GCS")
 	}
 	if cfg.issuerCAFile == "" {
-		return nil, nil, errors.New("--actor-jwt-issuer-ca-file is required to serve the exchange on GCS")
+		return nil, nil, errors.New("--actor-jwt-issuer-ca-file is required to serve the exchange")
 	}
 	verifier, _, err := actorauthz.StartVerifier(ctx, cfg.issuer, cfg.issuerCAFile)
 	if err != nil {
@@ -76,12 +86,29 @@ func newExchangeService(ctx context.Context, cfg exchangeConfig) (exchangepb.Cre
 	if err != nil {
 		return nil, nil, err
 	}
-	issuer, err := gcsissuer.New(ctx, cfg.transferAccount)
+	issuer, err := newIssuer(ctx, cfg, s3Role)
 	if err != nil {
 		lookup.Close()
-		return nil, nil, fmt.Errorf("while setting up the GCS credential issuer: %w", err)
+		return nil, nil, err
 	}
 	return exchange.New(actorauthz.New(verifier, lookup), issuer), func() { _ = lookup.Close() }, nil
+}
+
+// newIssuer builds the credential issuer for the configured backend. On S3 it
+// calls STS with the pod's own AWS identity.
+func newIssuer(ctx context.Context, cfg exchangeConfig, s3Role string) (exchange.Issuer, error) {
+	if objectstorage.UsesS3() {
+		awsCfg, err := config.LoadDefaultConfig(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("while loading the AWS config for STS: %w", err)
+		}
+		return s3issuer.New(sts.NewFromConfig(awsCfg), s3Role), nil
+	}
+	issuer, err := gcsissuer.New(ctx, cfg.transferAccount)
+	if err != nil {
+		return nil, fmt.Errorf("while setting up the GCS credential issuer: %w", err)
+	}
+	return issuer, nil
 }
 
 // exchangeTransportCredentials serves the pod's service DNS certificate,

@@ -24,6 +24,8 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"go.ate.dev/substrate/internal/objectstoreplugin/actorauthz"
 	"go.ate.dev/substrate/internal/objectstoreplugin/actorscope"
@@ -102,6 +104,28 @@ func TestExchangeActorJwt(t *testing.T) {
 	}
 	if issuer.calls != 2 {
 		t.Errorf("issuer calls = %d, want 2", issuer.calls)
+	}
+}
+
+// keysIssuer mints S3 credentials.
+type keysIssuer struct{ expiry time.Time }
+
+func (i keysIssuer) Issue(context.Context, string, []actorscope.Grant, bool) (credential.Token, error) {
+	return credential.Token{S3: &credential.S3Keys{AccessKeyID: "id", SecretAccessKey: "secret", SessionToken: "session"}, Expiry: i.expiry}, nil
+}
+
+func TestExchangeActorJwt_S3Credentials(t *testing.T) {
+	expiry := time.Now().Add(time.Hour).Truncate(time.Second)
+	resp, err := New(&fakeAuthorizer{decision: allowed(t)}, keysIssuer{expiry}).ExchangeActorJwt(t.Context(), &exchangepb.ExchangeActorJwtRequest{ActorJwt: "jwt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &exchangepb.ExchangeActorJwtResponse{
+		ExpireTime:    timestamppb.New(expiry),
+		S3Credentials: &exchangepb.S3Credentials{AccessKeyId: "id", SecretAccessKey: "secret", SessionToken: "session"},
+	}
+	if !proto.Equal(resp, want) {
+		t.Error("the response does not carry the issuer's S3 credentials and expiry alone")
 	}
 }
 

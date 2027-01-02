@@ -404,17 +404,20 @@ func isDebugRedact(fd protoreflect.FieldDescriptor) bool {
 // change is reviewed as a deliberate decision about what the logs may show.
 func TestDebugRedactFieldsArePinned(t *testing.T) {
 	want := map[string]bool{
-		"substrate.ateapi.v1.EnvVar.value":                           true,
-		"substrate.ateapi.v1.MintActorJwtResponse.actor_jwt":         true,
-		"substrate.ateapi.v1.MintWorkerActorJwtResponse.actor_jwt":   true,
-		"atelet.EnvVar.value":                                        true,
-		"ateworker.ContainerSpec.env":                                true,
-		"substrate.credprovider.v1.FetchSecretResponse.opaque_bytes": true,
-		"substrate.objectstore.v1.FetchAssetRequest.asset_uri":       true,
-		"substrate.objectstore.v1.FetchSnapshotRequest.actor_jwt":    true,
-		"substrate.objectstore.v1.UploadSnapshotRequest.actor_jwt":   true,
-		"objectstoreexchange.ExchangeActorJwtRequest.actor_jwt":      true,
-		"objectstoreexchange.ExchangeActorJwtResponse.access_token":  true,
+		"substrate.ateapi.v1.EnvVar.value":                            true,
+		"substrate.ateapi.v1.MintActorJwtResponse.actor_jwt":          true,
+		"substrate.ateapi.v1.MintWorkerActorJwtResponse.actor_jwt":    true,
+		"atelet.EnvVar.value":                                         true,
+		"ateworker.ContainerSpec.env":                                 true,
+		"substrate.credprovider.v1.FetchSecretResponse.opaque_bytes":  true,
+		"substrate.objectstore.v1.FetchAssetRequest.asset_uri":        true,
+		"substrate.objectstore.v1.FetchSnapshotRequest.actor_jwt":     true,
+		"substrate.objectstore.v1.UploadSnapshotRequest.actor_jwt":    true,
+		"objectstoreexchange.ExchangeActorJwtRequest.actor_jwt":       true,
+		"objectstoreexchange.ExchangeActorJwtResponse.access_token":   true,
+		"objectstoreexchange.ExchangeActorJwtResponse.s3_credentials": true,
+		"objectstoreexchange.S3Credentials.secret_access_key":         true,
+		"objectstoreexchange.S3Credentials.session_token":             true,
 	}
 	got := map[string]bool{}
 	forEachField(func(fd protoreflect.FieldDescriptor) {

@@ -20,6 +20,7 @@ package actorscope
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"go.ate.dev/substrate/api/ateapi/v1"
@@ -52,6 +53,21 @@ func (a Access) String() string {
 type Grant struct {
 	Prefix resources.StoragePrefix
 	Access Access
+}
+
+// Covers reports whether a credential minted with the cached grants can serve a
+// request for the requested grants: each requested prefix must appear in the
+// cached grants with the same or higher access. Prefixes are compared as
+// written, since both sides build them with the same helper.
+func Covers(cached, requested []Grant) bool {
+	for _, r := range requested {
+		if !slices.ContainsFunc(cached, func(c Grant) bool {
+			return c.Prefix == r.Prefix && c.Access >= r.Access
+		}) {
+			return false
+		}
+	}
+	return true
 }
 
 // FromActor derives the grants from status.snapshots. Every snapshot the
